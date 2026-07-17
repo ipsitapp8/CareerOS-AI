@@ -1,0 +1,189 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { Plus, Download, Trash2, FileText, Sparkles } from 'lucide-react';
+import Button from '../ui/Button';
+import EmptyState from '../ui/EmptyState';
+import DocumentUploadModal from './DocumentUploadModal';
+import styles from './DocumentList.module.css';
+
+export interface DocumentItem {
+  id: string;
+  title: string;
+  fileName: string;
+  fileType: string;
+  fileSize: number;
+  category: 'resume' | 'cover_letter' | 'offer_letter' | 'transcript' | 'other';
+  createdAt: string;
+  updatedAt: string;
+}
+
+type CategoryFilter = 'all' | 'resume' | 'cover_letter' | 'offer_letter' | 'transcript' | 'other';
+
+export default function DocumentList() {
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<CategoryFilter>('all');
+  const [isModalOpen, setIsModalOpen] = useState(false);
+
+  const fetchDocuments = async () => {
+    try {
+      const res = await fetch('/api/v1/documents');
+      const data = await res.json();
+      if (res.ok) setDocuments(data.documents || []);
+    } catch (err) {
+      console.error('Failed to fetch documents:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDocuments();
+  }, []);
+
+  const filteredDocs = documents.filter((d) =>
+    filter === 'all' ? true : d.category === filter
+  );
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this document? This cannot be undone.')) return;
+    try {
+      const res = await fetch(`/api/v1/documents/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        setDocuments(documents.filter((d) => d.id !== id));
+      } else {
+        alert('Failed to delete document.');
+      }
+    } catch (err) {
+      console.error('Delete document error:', err);
+    }
+  };
+
+  const formatSize = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const getCategoryLabel = (cat: string) => {
+    return cat.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  };
+
+  if (loading) {
+    return (
+      <div className={styles.container}>
+        <div style={{ display: 'flex', justifyContent: 'center', padding: 'var(--spacing-xl)' }}>
+          <div style={{ width: 28, height: 28, border: '2px solid var(--border-primary)', borderTopColor: 'var(--text-accent)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.container}>
+      <div className={styles.toolbar}>
+        <div style={{ display: 'flex', gap: 'var(--spacing-sm)', overflowX: 'auto', paddingBottom: '4px' }}>
+          {(['all', 'resume', 'cover_letter', 'offer_letter', 'transcript', 'other'] as CategoryFilter[]).map((cat) => (
+            <button
+              key={cat}
+              onClick={() => setFilter(cat)}
+              style={{
+                padding: 'var(--spacing-xs) var(--spacing-md)',
+                fontSize: 'var(--font-size-xs)',
+                fontWeight: 500,
+                color: filter === cat ? 'var(--text-primary)' : 'var(--text-secondary)',
+                backgroundColor: filter === cat ? 'var(--bg-tertiary)' : 'transparent',
+                border: '1px solid var(--border-primary)',
+                borderRadius: 'var(--radius-full)',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              {cat === 'all' ? 'All Documents' : getCategoryLabel(cat)}
+            </button>
+          ))}
+        </div>
+
+        <Button variant="primary" size="sm" onClick={() => setIsModalOpen(true)}>
+          <Plus size={16} style={{ marginRight: '6px' }} />
+          Add Document
+        </Button>
+      </div>
+
+      {filteredDocs.length === 0 ? (
+        <EmptyState
+          title={filter === 'all' ? 'No documents' : `No documents in category "${getCategoryLabel(filter)}"`}
+          description="Upload resumes, cover letters, transcripts, or other documents to keep them handy during your search."
+          icon={<FileText size={32} />}
+        />
+      ) : (
+        <div className={styles.list}>
+          {filteredDocs.map((doc) => (
+            <div key={doc.id} className={styles.card}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-sm)' }}>
+                <div style={{
+                  padding: 'var(--spacing-xs)',
+                  backgroundColor: 'var(--bg-tertiary)',
+                  borderRadius: 'var(--radius-md)',
+                  color: 'var(--text-accent)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  <FileText size={20} />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+                  <span className={styles.title} title={doc.title}>{doc.title}</span>
+                  <span className={styles.meta} style={{ fontSize: '10px' }}>{doc.fileName}</span>
+                  <span className={styles.meta}>{formatSize(doc.fileSize)}</span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'var(--spacing-sm)' }}>
+                <span style={{
+                  fontSize: '9px',
+                  fontWeight: 600,
+                  backgroundColor: 'var(--bg-tertiary)',
+                  color: 'var(--text-secondary)',
+                  padding: '2px 6px',
+                  borderRadius: 'var(--radius-sm)',
+                  textTransform: 'capitalize'
+                }}>
+                  {getCategoryLabel(doc.category)}
+                </span>
+
+                <div className={styles.actions}>
+                  <a
+                    href={`/api/v1/documents/${doc.id}`}
+                    download
+                    className={styles.actionBtn}
+                    title="Download File"
+                  >
+                    <Download size={14} />
+                  </a>
+                  <button
+                    onClick={() => handleDelete(doc.id)}
+                    className={`${styles.actionBtn} ${styles.deleteBtn}`}
+                    title="Delete File"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {isModalOpen && (
+        <DocumentUploadModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          onSave={fetchDocuments}
+        />
+      )}
+    </div>
+  );
+}

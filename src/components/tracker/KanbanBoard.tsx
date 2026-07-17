@@ -1,0 +1,233 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { LayoutGrid, List, Plus, Search } from 'lucide-react';
+import { Application, PipelineStage, PIPELINE_STAGES } from '../../types';
+import KanbanColumn from './KanbanColumn';
+import ListView from './ListView';
+import ApplicationModal from './ApplicationModal';
+import Button from '../ui/Button';
+import Input from '../ui/Input';
+import styles from './KanbanBoard.module.css';
+
+export default function KanbanBoard() {
+  const [applications, setApplications] = useState<Application[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [view, setView] = useState<'board' | 'list'>('board');
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedApp, setSelectedApp] = useState<Application | undefined>(undefined);
+
+  // Fetch applications on mount
+  const fetchApplications = async () => {
+    try {
+      const res = await fetch('/api/v1/applications');
+      const data = await res.json();
+      if (res.ok) {
+        setApplications(data.applications || []);
+      }
+    } catch (error) {
+      console.error('Failed to fetch applications:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchApplications();
+  }, []);
+
+  // Filter applications by search query
+  const filteredApps = applications.filter((app) => {
+    const query = searchQuery.toLowerCase().trim();
+    if (!query) return true;
+    return (
+      app.jobTitle.toLowerCase().includes(query) ||
+      app.company.name.toLowerCase().includes(query) ||
+      (app.salaryRange && app.salaryRange.toLowerCase().includes(query)) ||
+      (app.referralInfo && app.referralInfo.toLowerCase().includes(query))
+    );
+  });
+
+  // Handle HTML5 drag start
+  const handleDragStart = (e: React.DragEvent, app: Application) => {
+    e.dataTransfer.setData('text/plain', app.id);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  // Handle HTML5 drop card into column
+  const handleDropCard = async (e: React.DragEvent, targetStage: PipelineStage) => {
+    const appId = e.dataTransfer.getData('text/plain');
+    if (!appId) return;
+
+    const originalApps = [...applications];
+    const appToMove = applications.find((app) => app.id === appId);
+    if (!appToMove || appToMove.stage === targetStage) return;
+
+    // Optimistic UI update
+    const updatedApps = applications.map((app) => {
+      if (app.id === appId) {
+        return { ...app, stage: targetStage };
+      }
+      return app;
+    });
+    setApplications(updatedApps);
+
+    try {
+      const res = await fetch(`/api/v1/applications/${appId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage: targetStage }),
+      });
+
+      if (!res.ok) {
+        // Rollback on failure
+        setApplications(originalApps);
+        console.error('Failed to sync stage update to server');
+      }
+    } catch (error) {
+      setApplications(originalApps);
+      console.error('Network error during card move:', error);
+    }
+  };
+
+  // Delete card handler
+  const handleDeleteCard = async (appId: string) => {
+    if (!confirm('Are you sure you want to delete this job application?')) return;
+
+    try {
+      const res = await fetch(`/api/v1/applications/${appId}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setApplications(applications.filter((app) => app.id !== appId));
+      } else {
+        alert('Failed to delete application');
+      }
+    } catch (error) {
+      console.error('Delete application error:', error);
+    }
+  };
+
+  // Open modal for editing card
+  const handleEditCard = (app: Application) => {
+    setSelectedApp(app);
+    setIsModalOpen(true);
+  };
+
+  // Open modal for creating card
+  const handleCreateCard = () => {
+    setSelectedApp(undefined);
+    setIsModalOpen(true);
+  };
+
+  // Save changes handler (invoked by the modal)
+  const handleSaveApp = (savedApp: Application) => {
+    const exists = applications.some((app) => app.id === savedApp.id);
+    if (exists) {
+      setApplications(applications.map((app) => (app.id === savedApp.id ? savedApp : app)));
+    } else {
+      setApplications([...applications, savedApp]);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className={styles.container}>
+        <div className={styles.toolbar}>
+          <div className={styles.leftSection}>
+            <div className={styles.skeletonHeader} style={{ width: '200px' }} />
+          </div>
+        </div>
+        <div className={styles.skeletonBoard}>
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className={styles.skeletonColumn}>
+              <div className={styles.skeletonHeader} />
+              <div className={styles.skeletonCard} />
+              <div className={styles.skeletonCard} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.container}>
+      <div className={styles.toolbar}>
+        <div className={styles.leftSection}>
+          <div className={styles.searchWrapper}>
+            <Search size={16} className={styles.searchIcon} />
+            <Input
+              type="text"
+              placeholder="Search applications, companies, or salary ranges..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className={styles.searchInput}
+            />
+          </div>
+        </div>
+
+        <div className={styles.rightSection}>
+          <div className={styles.viewToggle}>
+            <button
+              onClick={() => setView('board')}
+              className={`${styles.toggleBtn} ${view === 'board' ? styles.activeToggle : ''}`}
+              title="Board view"
+            >
+              <LayoutGrid size={14} />
+              <span>Board</span>
+            </button>
+            <button
+              onClick={() => setView('list')}
+              className={`${styles.toggleBtn} ${view === 'list' ? styles.activeToggle : ''}`}
+              title="List view"
+            >
+              <List size={14} />
+              <span>List</span>
+            </button>
+          </div>
+
+          <Button variant="primary" size="sm" onClick={handleCreateCard}>
+            <Plus size={16} style={{ marginRight: '6px' }} />
+            Add Application
+          </Button>
+        </div>
+      </div>
+
+      {view === 'board' ? (
+        <div className={styles.board}>
+          {PIPELINE_STAGES.map((stage) => (
+            <KanbanColumn
+              key={stage.key}
+              stageKey={stage.key}
+              label={stage.label}
+              color={stage.color}
+              applications={filteredApps.filter((app) => app.stage === stage.key)}
+              onEdit={handleEditCard}
+              onDelete={handleDeleteCard}
+              onDragStart={handleDragStart}
+              onDropCard={handleDropCard}
+            />
+          ))}
+        </div>
+      ) : (
+        <ListView
+          applications={filteredApps}
+          onEdit={handleEditCard}
+          onDelete={handleDeleteCard}
+        />
+      )}
+
+      {isModalOpen && (
+        <ApplicationModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          onSave={handleSaveApp}
+          application={selectedApp}
+        />
+      )}
+    </div>
+  );
+}
+export { KanbanBoard };
