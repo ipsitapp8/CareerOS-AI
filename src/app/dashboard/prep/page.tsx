@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import DashboardShell from '../../../components/layout/DashboardShell';
-import CoachPanel from '../../../components/tracker/CoachPanel';
+import MockInterview from '../../../components/prep/MockInterview';
 
 export default function InterviewPrepPage() {
   const { data: session, status } = useSession();
@@ -18,7 +18,7 @@ export default function InterviewPrepPage() {
 
   return (
     <DashboardShell title="Interview Prep">
-      <CoachPanel isMockMode={true} />
+      <MockInterview />
     </DashboardShell>
   );
 }

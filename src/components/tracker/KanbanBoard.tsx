@@ -10,6 +10,7 @@ import ApplicationModal from './ApplicationModal';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import ErrorBanner from '../ui/ErrorBanner';
+import DemoDataPanel from './DemoDataPanel';
 import styles from './KanbanBoard.module.css';
 
 /** Stable identity, so the hook's fallback reference doesn't change between renders. */
@@ -28,6 +29,7 @@ export default function KanbanBoard() {
     EMPTY_APPLICATIONS
   );
 
+  const [demoError, setDemoError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [view, setView] = useState<'board' | 'list'>('board');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -150,7 +152,13 @@ export default function KanbanBoard() {
 
   return (
     <div className={styles.container}>
-      <ErrorBanner message={error} onRetry={refreshApplications} />
+      <ErrorBanner message={error ?? demoError} onRetry={refreshApplications} />
+
+      <DemoDataPanel
+        isEmpty={applications.length === 0}
+        onChanged={refreshApplications}
+        onError={setDemoError}
+      />
 
       <div className={styles.toolbar}>
         <div className={styles.leftSection}>

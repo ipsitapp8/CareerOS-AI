@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, integer, date, pgEnum, unique } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, boolean, integer, date, pgEnum, unique, index, jsonb } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
 // Enums
@@ -6,6 +6,8 @@ export const pipelineStageEnum = pgEnum('pipeline_stage', ['wishlist', 'applied'
 export const interviewStatusEnum = pgEnum('interview_status', ['scheduled', 'completed', 'cancelled']);
 export const chatSenderEnum = pgEnum('chat_sender', ['user', 'assistant']);
 export const documentCategoryEnum = pgEnum('document_category', ['resume', 'cover_letter', 'offer_letter', 'transcript', 'other']);
+export const mockSessionStatusEnum = pgEnum('mock_session_status', ['in_progress', 'completed', 'abandoned']);
+export const mockDifficultyEnum = pgEnum('mock_difficulty', ['warmup', 'standard', 'hard']);
 
 // Users Table
 export const users = pgTable('users', {
@@ -130,6 +132,55 @@ export const documents = pgTable('documents', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// Mock Interview Sessions
+export const mockSessions = pgTable('mock_sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  // Optional: a session can be run against a specific application for tailored questions.
+  applicationId: uuid('application_id').references(() => applications.id, { onDelete: 'set null' }),
+  roleLabel: varchar('role_label', { length: 255 }).notNull(),
+  difficulty: mockDifficultyEnum('difficulty').default('standard').notNull(),
+  status: mockSessionStatusEnum('status').default('in_progress').notNull(),
+  questionCount: integer('question_count').notNull(),
+  secondsPerQuestion: integer('seconds_per_question').notNull(),
+  /**
+   * The questions chosen when the session started, frozen at that moment. Storing them
+   * rather than re-deriving means the question bank can change without rewriting the
+   * meaning of past sessions.
+   */
+  questions: jsonb('questions').$type<string[]>().notNull(),
+  overallScore: integer('overall_score'),
+  startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+}, (t) => [
+  index('idx_mock_sessions_user_started').on(t.userId, t.startedAt),
+]);
+
+// Individual answers within a mock session
+export const mockAnswers = pgTable('mock_answers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sessionId: uuid('session_id').notNull().references(() => mockSessions.id, { onDelete: 'cascade' }),
+  questionIndex: integer('question_index').notNull(),
+  question: text('question').notNull(),
+  answer: text('answer').notNull(),
+  /** Seconds actually spent, which is what pacing feedback is based on. */
+  durationSeconds: integer('duration_seconds').notNull(),
+  skipped: boolean('skipped').default(false).notNull(),
+  score: integer('score').notNull(),
+  /** Which of Situation / Task / Action / Result the answer covered. */
+  starCoverage: jsonb('star_coverage').$type<{
+    situation: boolean;
+    task: boolean;
+    action: boolean;
+    result: boolean;
+  }>().notNull(),
+  feedback: jsonb('feedback').$type<string[]>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  // One answer per question slot, so a double submit can't duplicate a row.
+  unique('unique_session_question').on(t.sessionId, t.questionIndex),
+]);
+
 // Relations declarations (for ease of Drizzle queries)
 export const usersRelations = relations(users, ({ one, many }) => ({
   profile: one(profiles, {
@@ -144,6 +195,26 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   aiAnalyses: many(aiAnalyses),
   chatMessages: many(chatMessages),
   documents: many(documents),
+  mockSessions: many(mockSessions),
+}));
+
+export const mockSessionsRelations = relations(mockSessions, ({ one, many }) => ({
+  user: one(users, {
+    fields: [mockSessions.userId],
+    references: [users.id],
+  }),
+  application: one(applications, {
+    fields: [mockSessions.applicationId],
+    references: [applications.id],
+  }),
+  answers: many(mockAnswers),
+}));
+
+export const mockAnswersRelations = relations(mockAnswers, ({ one }) => ({
+  session: one(mockSessions, {
+    fields: [mockAnswers.sessionId],
+    references: [mockSessions.id],
+  }),
 }));
 
 export const profilesRelations = relations(profiles, ({ one }) => ({
