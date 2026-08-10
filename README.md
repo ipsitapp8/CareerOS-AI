@@ -40,11 +40,13 @@ Built with Next.js 16 (App Router), React 19, TypeScript, PostgreSQL, and Drizzl
 | **Pipeline tracker** | Kanban board with HTML5 drag-and-drop across five stages, plus a sortable list view. Stage changes apply optimistically and roll back if the server rejects them. |
 | **Resume studio** | Split-pane Markdown editor with live preview, draft duplication, and one active resume per account. |
 | **ATS analysis** | Scores a resume against a specific job posting and returns missing keywords plus tailoring advice. Uses a model when configured, and a deterministic heuristic analyser otherwise. |
+| **Mock interview** | A timed behavioural round. Answer by typing or out loud via speech-to-text, with a live countdown and STAR indicators that light up as you speak. Every answer is scored on structure, quantified impact, ownership language, filler density, and pacing, then replayed in a session report. |
 | **Career coach** | Conversational assistant with persistent history, optionally scoped to one application for context. |
 | **Interviews & calendar** | Schedule rounds against an application, track interviewers and status, and view everything on a month calendar alongside target dates. |
 | **Company workspace** | Per-company page with contacts, autosaving notes, and every application at that company. |
 | **Documents** | Upload and download resumes, offer letters, and transcripts with type and size validation. |
 | **Analytics** | Totals, stage breakdown, an eight-week application trend, and funnel conversion rates measured against *submitted* applications rather than wishlist entries. |
+| **Sample workspace** | One click loads seven companies, ten applications across every stage, scheduled interviews, a scored resume, and a completed mock interview — so the app is never a blank board on first open. |
 
 ---
 
@@ -190,6 +192,10 @@ signed-in user. Errors share one envelope:
 | `GET` `POST` `DELETE` | `/coach/chat` | Coach history / send / clear. 5 per min. |
 | `GET` `POST` | `/interviews` | List / schedule interview rounds |
 | `GET` `PUT` `DELETE` | `/interviews/{id}` | Read / update / delete a round |
+| `GET` `POST` | `/prep/sessions` | Mock interview history / start a session |
+| `GET` `POST` `DELETE` | `/prep/sessions/{id}` | Fetch / complete / delete a session |
+| `POST` | `/prep/sessions/{id}/answers` | Submit and score one answer |
+| `POST` `DELETE` | `/demo` | Load / clear the sample workspace. 3 per min. |
 | `GET` `POST` | `/documents` | List / upload documents (multipart) |
 | `GET` `DELETE` | `/documents/{id}` | Download / delete a document |
 | `GET` | `/calendar?month&year` | Interviews and target dates for a month |
@@ -207,7 +213,8 @@ signed-in user. Errors share one envelope:
 ```
 users ─┬─ profiles (1:1)
        ├─ companies ─┬─ applications ─┬─ interviews
-       │             │                └─ ai_analyses ─── resumes
+       │             │                ├─ ai_analyses ─── resumes
+       │             │                └─ mock_sessions ─── mock_answers
        │             └─ contacts
        ├─ resumes
        ├─ chat_messages
@@ -227,12 +234,14 @@ companies is unique, which prevents duplicates without a read-then-write race.
 npm test
 ```
 
-92 unit tests over the logic worth pinning down:
+138 unit tests over the logic worth pinning down:
 
 | Suite | Covers |
 | --- | --- |
+| `services/prep/scoring.test.ts` | STAR detection across natural phrasings, score bounds and determinism, filler and quantified-claim counting, every feedback trigger |
+| `services/prep/questions.test.ts` | Seeded selection is reproducible, never repeats within a session, respects difficulty pools |
 | `lib/rateLimit.test.ts` | Sliding-window accounting, per-key isolation, `Retry-After`, LRU eviction under `maxKeys` |
-| `lib/errors.test.ts` | Code-to-status mapping, and that `handleRouteError` never leaks internal messages |
+| `lib/errors.test.ts` | Code-to-status mapping, SQLSTATE detection through Drizzle's wrapped errors, and that `handleRouteError` never leaks internal messages |
 | `config/env.test.ts` | Production fails fast on a weak or missing secret; development fills in defaults |
 | `services/tracker/ai.test.ts` | Heuristic scoring bounds and determinism; hardening of untrusted model output |
 | `services/tracker/analytics.test.ts` | Conversion rates, including the empty-pipeline divide-by-zero case |
@@ -242,9 +251,15 @@ Route handlers and React components are deliberately out of scope for unit tests
 thin, and testing them meaningfully needs a database and a browser rather than mocks that
 would mostly assert the mocks.
 
-Two of these tests were written against behaviour that turned out to be wrong and caught it:
-`z.url()` in Zod 4 accepted `localhost:3000` as a valid `NEXTAUTH_URL`, and the environment
-recovery path re-threw on an unrecognised `NODE_ENV` instead of falling back. Both are fixed.
+Several of these were written against behaviour that turned out to be wrong and caught it:
+`z.url()` in Zod 4 accepted `localhost:3000` as a valid `NEXTAUTH_URL`; the environment
+recovery path re-threw on an unrecognised `NODE_ENV` instead of falling back; and the STAR
+detector missed the most common way people actually open an answer ("At Northwind our
+checkout page was…") because its cues only matched explicit time markers. All fixed.
+
+A separate class of bug only surfaced by running the app: duplicate signup returned 500
+instead of 409, because Drizzle wraps driver errors and the SQLSTATE sits on `cause`. The
+unit test had asserted a bare `{ code }` shape that Drizzle never actually throws.
 
 ---
 
@@ -290,6 +305,16 @@ stale response over a newer one. `useApiResource` centralises it: requests abort
 and on URL change, superseded responses are discarded, and `loading` is *derived* from
 whether the settled result matches the requested URL rather than stored — which is also why
 switching URLs can't strand a spinner.
+
+**The interview scorer is a rubric, not a model call.** It would have been easier to forward
+each answer to a model and print whatever came back. A transparent rubric was chosen instead
+for three reasons: it runs with no API key, the same answer always scores the same (so
+practising against it is meaningful), and every point awarded or withheld can be explained
+back to the candidate. It also has to be cheap — the live UI re-runs it on each keystroke to
+drive the STAR indicators. The trade-off is honest and stated in the product: it assesses
+*structure*, not whether your distributed-systems answer was correct. That is also why the
+question bank is behavioural only — a deterministic scorer has no business grading technical
+accuracy, and pretending otherwise would make the number meaningless.
 
 **The AI features degrade instead of failing.** No API key, a provider outage, a 30-second
 timeout, or a malformed response all fall back to the deterministic heuristic analyser. Model
