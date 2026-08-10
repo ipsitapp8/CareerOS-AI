@@ -4,6 +4,7 @@ import {
   AppError,
   errorResponse,
   handleRouteError,
+  hasPostgresCode,
   notFoundResponse,
   rateLimitedResponse,
   unauthorizedResponse,
@@ -70,6 +71,47 @@ describe('response builders', () => {
 
     expect(response.status).toBe(400);
     expect((await response.json()).error.message).toBe('Invalid email address');
+  });
+});
+
+describe('hasPostgresCode', () => {
+  it('matches a SQLSTATE on the error itself', () => {
+    expect(hasPostgresCode(Object.assign(new Error('dup'), { code: '23505' }), '23505')).toBe(true);
+  });
+
+  it('matches a SQLSTATE on a wrapped cause', () => {
+    // Drizzle's shape: DrizzleQueryError wrapping the original pg error. Checking only the
+    // top level made duplicate signups return 500 instead of 409.
+    const wrapped = new Error('Failed query: insert into "users" …', {
+      cause: Object.assign(new Error('duplicate key value'), { code: '23505' }),
+    });
+
+    expect(hasPostgresCode(wrapped, '23505')).toBe(true);
+  });
+
+  it('matches through several layers of wrapping', () => {
+    const deep = new Error('a', { cause: new Error('b', { cause: { code: '23505' } }) });
+
+    expect(hasPostgresCode(deep, '23505')).toBe(true);
+  });
+
+  it('does not match a different SQLSTATE', () => {
+    const wrapped = new Error('failed', { cause: { code: '23503' } });
+
+    expect(hasPostgresCode(wrapped, '23505')).toBe(false);
+  });
+
+  it('returns false for errors carrying no code', () => {
+    expect(hasPostgresCode(new Error('plain'), '23505')).toBe(false);
+    expect(hasPostgresCode(null, '23505')).toBe(false);
+    expect(hasPostgresCode('a string', '23505')).toBe(false);
+  });
+
+  it('terminates on a cyclic cause chain', () => {
+    const a: { cause?: unknown } = {};
+    a.cause = a;
+
+    expect(hasPostgresCode(a, '23505')).toBe(false);
   });
 });
 

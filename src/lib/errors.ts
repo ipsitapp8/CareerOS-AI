@@ -71,6 +71,28 @@ export function validationResponse(error: ZodError) {
   return errorResponse('VALIDATION_FAILED', error.issues[0]?.message ?? 'Invalid request body');
 }
 
+/** Depth limit for the cause walk below — guards against a cyclic `cause` chain. */
+const MAX_CAUSE_DEPTH = 5;
+
+/**
+ * Reports whether an error — or anything it wraps — carries the given PostgreSQL SQLSTATE.
+ *
+ * Drizzle wraps driver errors in a `DrizzleQueryError` and puts the original `pg` error on
+ * `cause`, so the SQLSTATE is not on the top-level object. Checking only the top level makes
+ * a constraint violation look like an unhandled failure and turns an expected 409 into a 500.
+ */
+export function hasPostgresCode(error: unknown, code: string): boolean {
+  let current = error;
+
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {
+    if (typeof current !== 'object' || current === null) return false;
+    if ((current as { code?: unknown }).code === code) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+
+  return false;
+}
+
 /**
  * Terminal error handler for route handlers. `AppError`s surface their own code and
  * message; anything else is logged server-side and reported as an opaque 500 so that
