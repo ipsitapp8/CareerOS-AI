@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Mail, Phone, Linkedin, Pencil, Trash2, Plus, X } from 'lucide-react';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
+import { useUndoableDelete } from '@/hooks/useUndoableDelete';
 import styles from './ContactList.module.css';
 
 export interface Contact {
@@ -120,23 +121,12 @@ export default function ContactList({ companyId, initialContacts }: ContactListP
     }
   };
 
-  const handleDelete = async (contactId: string) => {
-    if (!confirm('Are you sure you want to remove this contact?')) return;
-
-    try {
-      const res = await fetch(`/api/v1/companies/${companyId}/contacts/${contactId}`, {
-        method: 'DELETE',
-      });
-
-      if (res.ok) {
-        setContactsList(contactsList.filter((c) => c.id !== contactId));
-      } else {
-        alert('Failed to delete contact');
-      }
-    } catch (err) {
-      console.error('Contact delete error:', err);
-    }
-  };
+  const handleDelete = useUndoableDelete<Contact>({
+    url: (contact) => `/api/v1/companies/${companyId}/contacts/${contact.id}`,
+    onRemove: (contact) => setContactsList((current) => current.filter((c) => c.id !== contact.id)),
+    onRestore: (contact) => setContactsList((current) => [...current, contact]),
+    describe: (contact) => `Removed ${contact.name}`,
+  });
 
   return (
     <div className={styles.container}>
@@ -187,7 +177,7 @@ export default function ContactList({ companyId, initialContacts }: ContactListP
                 <Pencil size={13} />
               </button>
               <button
-                onClick={() => handleDelete(contact.id)}
+                onClick={() => handleDelete(contact)}
                 className={`${styles.actionBtn} ${styles.deleteBtn}`}
                 title="Delete Contact"
                 disabled={loading}

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Save, Printer, Eye, Sparkles } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { renderMarkdown } from '@/lib/markdown';
+import { useToast } from '../ui/ToastProvider';
 import Button from '../ui/Button';
 import styles from './ResumeEditor.module.css';
 
@@ -26,6 +27,7 @@ interface AnalysisReport {
 }
 
 export default function ResumeEditor({ resumeId }: ResumeEditorProps) {
+  const { toast } = useToast();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [html, setHtml] = useState('');
@@ -55,7 +57,7 @@ export default function ResumeEditor({ resumeId }: ResumeEditorProps) {
           setTitle(data.resume.title);
           setContent(data.resume.content);
         } else {
-          alert('Failed to load resume draft');
+          toast({ variant: 'error', title: 'Could not open that draft' });
           router.push('/dashboard/resumes');
         }
       } catch (err) {
@@ -64,7 +66,7 @@ export default function ResumeEditor({ resumeId }: ResumeEditorProps) {
       }
     };
     loadResume();
-  }, [resumeId, router]);
+  }, [resumeId, router, toast]);
 
   // Recompile the live preview whenever the draft changes.
   useEffect(() => {
@@ -186,7 +188,7 @@ export default function ResumeEditor({ resumeId }: ResumeEditorProps) {
       if (res.ok) {
         setSaveStatus('saved');
       } else {
-        alert('Failed to save resume');
+        toast({ variant: 'error', title: 'Could not save', description: 'Your changes are still here — try again.' });
         setSaveStatus('unsaved');
       }
     } catch (err) {
@@ -199,7 +201,7 @@ export default function ResumeEditor({ resumeId }: ResumeEditorProps) {
 
   const handleRunAnalysis = async () => {
     if (!selectedAppId) {
-      alert('Please select a job application to target.');
+      toast({ variant: 'info', title: 'Pick a job to compare against', description: 'Choose a target application first.' });
       return;
     }
 
@@ -225,7 +227,7 @@ export default function ResumeEditor({ resumeId }: ResumeEditorProps) {
       if (res.ok && data.analysis) {
         setReport(data.analysis);
       } else {
-        alert(data.error?.message || 'Failed to generate match report.');
+        toast({ variant: 'error', title: 'Could not run the analysis', description: data.error?.message });
       }
     } catch (err) {
       console.error(err);

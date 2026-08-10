@@ -11,6 +11,8 @@ import Button from '../ui/Button';
 import Input from '../ui/Input';
 import ErrorBanner from '../ui/ErrorBanner';
 import DemoDataPanel from './DemoDataPanel';
+import { useUndoableDelete } from '@/hooks/useUndoableDelete';
+import { useToast } from '../ui/ToastProvider';
 import styles from './KanbanBoard.module.css';
 
 /** Stable identity, so the hook's fallback reference doesn't change between renders. */
@@ -29,6 +31,7 @@ export default function KanbanBoard() {
     EMPTY_APPLICATIONS
   );
 
+  const { toast } = useToast();
   const [demoError, setDemoError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [view, setView] = useState<'board' | 'list'>('board');
@@ -79,32 +82,35 @@ export default function KanbanBoard() {
       });
 
       if (!res.ok) {
-        // Rollback on failure
+        // Rollback on failure, and say so — a card silently snapping back is baffling.
         setApplications(originalApps);
-        console.error('Failed to sync stage update to server');
+        toast({
+          variant: 'error',
+          title: 'Could not move that application',
+          description: 'The card has been put back where it was.',
+        });
       }
     } catch (error) {
       setApplications(originalApps);
       console.error('Network error during card move:', error);
+      toast({
+        variant: 'error',
+        title: 'Network error',
+        description: 'The card has been put back where it was.',
+      });
     }
   };
 
-  // Delete card handler
-  const handleDeleteCard = async (appId: string) => {
-    if (!confirm('Are you sure you want to delete this job application?')) return;
+  const deleteApplication = useUndoableDelete<Application>({
+    url: (app) => `/api/v1/applications/${app.id}`,
+    onRemove: (app) => setApplications((current) => current.filter((a) => a.id !== app.id)),
+    onRestore: (app) => setApplications((current) => [...current, app]),
+    describe: (app) => `Deleted ${app.jobTitle} at ${app.company.name}`,
+  });
 
-    try {
-      const res = await fetch(`/api/v1/applications/${appId}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        setApplications(applications.filter((app) => app.id !== appId));
-      } else {
-        alert('Failed to delete application');
-      }
-    } catch (error) {
-      console.error('Delete application error:', error);
-    }
+  const handleDeleteCard = (appId: string) => {
+    const target = applications.find((app) => app.id === appId);
+    if (target) deleteApplication(target);
   };
 
   // Open modal for editing card

@@ -7,6 +7,7 @@ import EmptyState from '../ui/EmptyState';
 import ErrorBanner from '../ui/ErrorBanner';
 import InterviewModal from './InterviewModal';
 import { useApiResource } from '@/hooks/useApiResource';
+import { useUndoableDelete } from '@/hooks/useUndoableDelete';
 import styles from './InterviewList.module.css';
 
 export interface InterviewItem {
@@ -50,15 +51,13 @@ export default function InterviewList() {
     filter === 'all' ? true : i.status === filter
   );
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Delete this interview round?')) return;
-    try {
-      const res = await fetch(`/api/v1/interviews/${id}`, { method: 'DELETE' });
-      if (res.ok) setInterviews((current) => current.filter((i) => i.id !== id));
-    } catch (err) {
-      console.error('Delete interview error:', err);
-    }
-  };
+  const deleteInterview = useUndoableDelete<InterviewItem>({
+    url: (interview) => `/api/v1/interviews/${interview.id}`,
+    onRemove: (interview) =>
+      setInterviews((current) => current.filter((i) => i.id !== interview.id)),
+    onRestore: (interview) => setInterviews((current) => [interview, ...current]),
+    describe: (interview) => `Deleted "${interview.roundName}"`,
+  });
 
   const handleEdit = (interview: InterviewItem) => {
     setSelectedInterview(interview);
@@ -156,7 +155,7 @@ export default function InterviewList() {
                     <button className={styles.actionBtn} onClick={() => handleEdit(interview)} aria-label="Edit interview">
                       <Pencil size={14} />
                     </button>
-                    <button className={`${styles.actionBtn} ${styles.deleteBtn}`} onClick={() => handleDelete(interview.id)} aria-label="Delete interview">
+                    <button className={`${styles.actionBtn} ${styles.deleteBtn}`} onClick={() => deleteInterview(interview)} aria-label="Delete interview">
                       <Trash2 size={14} />
                     </button>
                   </div>
