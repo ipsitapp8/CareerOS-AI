@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Send, Trash2, Sparkles } from 'lucide-react';
 import { renderMarkdown } from '@/lib/markdown';
+import { useToast } from '../ui/ToastProvider';
+import { useDialog } from '../ui/DialogProvider';
 import Button from '../ui/Button';
 import styles from './CoachPanel.module.css';
 
@@ -24,6 +26,8 @@ interface CoachPanelProps {
 }
 
 export default function CoachPanel({ isMockMode = false }: CoachPanelProps) {
+  const { toast } = useToast();
+  const { confirm } = useDialog();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -126,25 +130,40 @@ export default function CoachPanel({ isMockMode = false }: CoachPanelProps) {
           return [...filtered, { ...tempUserMsg, id: `user-${Date.now()}` }, data.message];
         });
       } else {
-        alert(data.error?.message || 'Failed to get response.');
+        toast({
+          variant: 'error',
+          title: 'The coach could not reply',
+          description: data.error?.message,
+        });
       }
     } catch (err) {
       console.error('Send message error:', err);
+      toast({ variant: 'error', title: 'Network error', description: 'Please try again.' });
     } finally {
       setSending(false);
     }
   };
 
   const handleClearChat = async () => {
-    if (!confirm('Clear all conversation history? This cannot be undone.')) return;
+    const ok = await confirm({
+      title: 'Clear conversation history?',
+      body: 'Every message in this conversation will be permanently deleted. This cannot be undone.',
+      confirmLabel: 'Clear history',
+      destructive: true,
+    });
+    if (!ok) return;
 
     try {
       const res = await fetch('/api/v1/coach/chat', { method: 'DELETE' });
       if (res.ok) {
         setMessages([]);
+        toast({ variant: 'success', title: 'Conversation cleared' });
+      } else {
+        toast({ variant: 'error', title: 'Could not clear the conversation' });
       }
     } catch (err) {
       console.error('Clear chat error:', err);
+      toast({ variant: 'error', title: 'Network error', description: 'Please try again.' });
     }
   };
 

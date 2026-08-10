@@ -7,6 +7,8 @@ import EmptyState from '../ui/EmptyState';
 import ErrorBanner from '../ui/ErrorBanner';
 import DocumentUploadModal from './DocumentUploadModal';
 import { useApiResource } from '@/hooks/useApiResource';
+import { useUndoableDelete } from '@/hooks/useUndoableDelete';
+import { useDialog } from '../ui/DialogProvider';
 import styles from './DocumentList.module.css';
 
 export interface DocumentItem {
@@ -25,6 +27,7 @@ type CategoryFilter = 'all' | 'resume' | 'cover_letter' | 'offer_letter' | 'tran
 const EMPTY_DOCUMENTS: DocumentItem[] = [];
 
 export default function DocumentList() {
+  const { confirm } = useDialog();
   const [filter, setFilter] = useState<CategoryFilter>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -44,18 +47,23 @@ export default function DocumentList() {
     filter === 'all' ? true : d.category === filter
   );
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this document? This cannot be undone.')) return;
-    try {
-      const res = await fetch(`/api/v1/documents/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setDocuments((current) => current.filter((d) => d.id !== id));
-      } else {
-        alert('Failed to delete document.');
-      }
-    } catch (err) {
-      console.error('Delete document error:', err);
-    }
+  // Deleting also removes the stored file, so this one asks first rather than relying on
+  // the undo window alone.
+  const deleteDocument = useUndoableDelete<DocumentItem>({
+    url: (doc) => `/api/v1/documents/${doc.id}`,
+    onRemove: (doc) => setDocuments((current) => current.filter((d) => d.id !== doc.id)),
+    onRestore: (doc) => setDocuments((current) => [doc, ...current]),
+    describe: (doc) => `Deleted "${doc.title}"`,
+  });
+
+  const handleDelete = async (doc: DocumentItem) => {
+    const ok = await confirm({
+      title: 'Delete this document?',
+      body: `"${doc.title}" and its uploaded file will be removed. You'll have a few seconds to undo.`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (ok) deleteDocument(doc);
   };
 
   const formatSize = (bytes: number) => {
@@ -164,7 +172,7 @@ export default function DocumentList() {
                     <Download size={14} />
                   </a>
                   <button
-                    onClick={() => handleDelete(doc.id)}
+                    onClick={() => handleDelete(doc)}
                     className={`${styles.actionBtn} ${styles.deleteBtn}`}
                     title="Delete File"
                   >

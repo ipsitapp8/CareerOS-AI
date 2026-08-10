@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import Script from 'next/script';
 import './globals.css';
 import Providers from './providers';
 import { THEME_INIT_SCRIPT } from '@/lib/theme';
@@ -60,15 +61,21 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning className="h-full">
-      <head>
-        {/*
-          Applies the persisted theme before first paint. `suppressHydrationWarning` above is
-          required because this script mutates <html> before React hydrates, which is exactly
-          the intent — without it the page would paint in the default theme and then snap.
-        */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-      </head>
       <body className="h-full animate-fade-in">
+        {/*
+          Applies the persisted theme before first paint. `beforeInteractive` injects it into
+          the server HTML ahead of any Next module — a bare <script> element rendered by a
+          React component is never executed on client navigation, which React warns about.
+
+          `suppressHydrationWarning` on <html> is required because this mutates the element
+          before React hydrates, which is exactly the intent: without it the page paints in
+          the default theme and then snaps to the user's choice.
+        */}
+        <Script
+          id="theme-init"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
         <a href="#main" className="skip-link">
           Skip to main content
         </a>

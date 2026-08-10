@@ -7,6 +7,9 @@ import EmptyState from '../ui/EmptyState';
 import ErrorBanner from '../ui/ErrorBanner';
 import { useRouter } from 'next/navigation';
 import { useApiResource } from '@/hooks/useApiResource';
+import { useUndoableDelete } from '@/hooks/useUndoableDelete';
+import { useToast } from '../ui/ToastProvider';
+import { useDialog } from '../ui/DialogProvider';
 import styles from './ResumeList.module.css';
 
 export interface ResumeItem {
@@ -21,6 +24,8 @@ const EMPTY_RESUMES: ResumeItem[] = [];
 
 export default function ResumeList() {
   const router = useRouter();
+  const { toast } = useToast();
+  const { prompt } = useDialog();
   const {
     data: resumesList,
     setData: setResumesList,
@@ -34,8 +39,15 @@ export default function ResumeList() {
   );
 
   const handleCreate = async () => {
-    const title = prompt('Enter resume draft title:', 'My Resume Draft');
-    if (!title?.trim()) return;
+    const title = await prompt({
+      title: 'New resume draft',
+      label: 'Title',
+      defaultValue: 'My Resume Draft',
+      placeholder: 'e.g. Senior Engineer — 2026',
+      confirmLabel: 'Create draft',
+      validate: (value) => (value ? null : 'Give the draft a title'),
+    });
+    if (title === null) return;
 
     try {
       const res = await fetch('/api/v1/resumes', {
@@ -45,47 +57,44 @@ export default function ResumeList() {
       });
       const data = await res.json();
       if (res.ok) {
-        // Redirect to editor
         router.push(`/dashboard/resumes/${data.resume.id}`);
       } else {
-        alert(data.error?.message || 'Failed to create resume draft');
+        toast({
+          variant: 'error',
+          title: 'Could not create the draft',
+          description: data.error?.message,
+        });
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      toast({ variant: 'error', title: 'Network error', description: 'Please try again.' });
     }
   };
 
   const handleDuplicate = async (id: string) => {
     try {
-      const res = await fetch(`/api/v1/resumes/${id}/duplicate`, {
-        method: 'POST',
-      });
+      const res = await fetch(`/api/v1/resumes/${id}/duplicate`, { method: 'POST' });
       if (res.ok) {
+        toast({ variant: 'success', title: 'Draft duplicated' });
         fetchResumes();
       } else {
-        alert('Failed to duplicate resume');
+        toast({ variant: 'error', title: 'Could not duplicate the draft' });
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      toast({ variant: 'error', title: 'Network error', description: 'Please try again.' });
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this resume?')) return;
-
-    try {
-      const res = await fetch(`/api/v1/resumes/${id}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        setResumesList((current) => current.filter((r) => r.id !== id));
-      } else {
-        alert('Failed to delete resume');
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
+  const deleteResume = useUndoableDelete<ResumeItem>({
+    url: (resume) => `/api/v1/resumes/${resume.id}`,
+    onRemove: (resume) => setResumesList((current) => current.filter((r) => r.id !== resume.id)),
+    onRestore: (resume) =>
+      setResumesList((current) =>
+        [...current, resume].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        )
+      ),
+    describe: (resume) => `Deleted "${resume.title}"`,
+  });
 
   const handleToggleActive = async (id: string, currentActive: boolean) => {
     if (currentActive) return; // cannot de-activate the only active resume manually this way
@@ -97,12 +106,13 @@ export default function ResumeList() {
         body: JSON.stringify({ isActive: true }),
       });
       if (res.ok) {
+        toast({ variant: 'success', title: 'Active resume updated' });
         fetchResumes();
       } else {
-        alert('Failed to set active resume');
+        toast({ variant: 'error', title: 'Could not set the active resume' });
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      toast({ variant: 'error', title: 'Network error', description: 'Please try again.' });
     }
   };
 
@@ -174,7 +184,7 @@ export default function ResumeList() {
                   </button>
                   <button
                     className={`${styles.actionBtn} ${styles.deleteBtn}`}
-                    onClick={() => handleDelete(r.id)}
+                    onClick={() => deleteResume(r)}
                     title="Delete Draft"
                   >
                     <Trash2 size={14} />
