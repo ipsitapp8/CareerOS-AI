@@ -1,0 +1,18 @@
+# Normalise line endings so the repo stays LF regardless of contributor platform.
+# Without this, a Windows checkout commits CRLF and every file shows as fully rewritten
+# in diffs on other machines.
+* text=auto eol=lf
+
+# Binary — never convert.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+
+# Generated; collapse in pull request diffs.
+package-lock.json linguist-generated=true -diff
+migrations/**/*.sql linguist-generated=true

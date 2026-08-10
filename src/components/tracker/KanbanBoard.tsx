@@ -1,41 +1,37 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { LayoutGrid, List, Plus, Search } from 'lucide-react';
 import { Application, PipelineStage, PIPELINE_STAGES } from '../../types';
+import { useApiResource } from '@/hooks/useApiResource';
 import KanbanColumn from './KanbanColumn';
 import ListView from './ListView';
 import ApplicationModal from './ApplicationModal';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
+import ErrorBanner from '../ui/ErrorBanner';
 import styles from './KanbanBoard.module.css';
 
+/** Stable identity, so the hook's fallback reference doesn't change between renders. */
+const EMPTY_APPLICATIONS: Application[] = [];
+
 export default function KanbanBoard() {
-  const [applications, setApplications] = useState<Application[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    data: applications,
+    setData: setApplications,
+    loading,
+    error,
+    refresh: refreshApplications,
+  } = useApiResource<Application[]>(
+    '/api/v1/applications',
+    (payload) => (payload as { applications?: Application[] }).applications ?? [],
+    EMPTY_APPLICATIONS
+  );
+
   const [searchQuery, setSearchQuery] = useState('');
   const [view, setView] = useState<'board' | 'list'>('board');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedApp, setSelectedApp] = useState<Application | undefined>(undefined);
-
-  // Fetch applications on mount
-  const fetchApplications = async () => {
-    try {
-      const res = await fetch('/api/v1/applications');
-      const data = await res.json();
-      if (res.ok) {
-        setApplications(data.applications || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch applications:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchApplications();
-  }, []);
 
   // Filter applications by search query
   const filteredApps = applications.filter((app) => {
@@ -154,6 +150,8 @@ export default function KanbanBoard() {
 
   return (
     <div className={styles.container}>
+      <ErrorBanner message={error} onRetry={refreshApplications} />
+
       <div className={styles.toolbar}>
         <div className={styles.leftSection}>
           <div className={styles.searchWrapper}>
@@ -221,6 +219,9 @@ export default function KanbanBoard() {
 
       {isModalOpen && (
         <ApplicationModal
+          // Remounts the form when a different application is opened, so its fields
+          // re-seed from props instead of needing a prop-to-state sync effect.
+          key={selectedApp?.id ?? 'new'}
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
           onSave={handleSaveApp}

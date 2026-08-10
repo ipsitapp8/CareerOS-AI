@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthSession, unauthorizedResponse } from '../../../../services/auth/helpers';
+import { getAuthSession } from '@/services/auth/helpers';
 import { listDocuments, createDocument, createDocumentSchema } from '@/services/tracker/document';
-import { z } from 'zod';
+import {
+  errorResponse,
+  handleRouteError,
+  unauthorizedResponse,
+  validationResponse,
+} from '@/lib/errors';
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   const session = await getAuthSession();
   if (!session) return unauthorizedResponse();
 
@@ -11,11 +16,7 @@ export async function GET(req: NextRequest) {
     const docs = await listDocuments(session.userId);
     return NextResponse.json({ documents: docs });
   } catch (error) {
-    console.error('GET /documents error:', error);
-    return NextResponse.json(
-      { error: { code: 'INTERNAL_SERVER_ERROR', message: 'Failed to fetch documents' } },
-      { status: 500 }
-    );
+    return handleRouteError('GET /documents', error);
   }
 }
 
@@ -25,35 +26,23 @@ export async function POST(req: NextRequest) {
 
   try {
     const formData = await req.formData();
-    const file = formData.get('file') as unknown as File;
-    const title = formData.get('title') as string;
-    const category = formData.get('category') as string;
+    const file = formData.get('file');
+    const title = formData.get('title');
+    const category = formData.get('category');
 
-    const parsed = createDocumentSchema.safeParse({ title, category });
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: { code: 'VALIDATION_FAILED', message: parsed.error.issues[0].message } },
-        { status: 400 }
-      );
+    if (!(file instanceof File)) {
+      return errorResponse('VALIDATION_FAILED', 'File is required');
     }
 
-    if (!file || !(file instanceof File)) {
-      return NextResponse.json(
-        { error: { code: 'VALIDATION_FAILED', message: 'File is required' } },
-        { status: 400 }
-      );
-    }
+    const parsed = createDocumentSchema.safeParse({
+      title: typeof title === 'string' ? title : '',
+      category: typeof category === 'string' && category ? category : undefined,
+    });
+    if (!parsed.success) return validationResponse(parsed.error);
 
     const doc = await createDocument(session.userId, file, parsed.data);
     return NextResponse.json({ document: doc }, { status: 201 });
-  } catch (error: any) {
-    console.error('POST /documents error:', error);
-    const msg = error?.message || 'Failed to upload document';
-    const isValidationErr = msg.includes('limit') || msg.includes('format') || msg.includes('required') || msg.includes('Title');
-    return NextResponse.json(
-      { error: { code: isValidationErr ? 'VALIDATION_FAILED' : 'INTERNAL_SERVER_ERROR', message: msg } },
-      { status: isValidationErr ? 400 : 500 }
-    );
+  } catch (error) {
+    return handleRouteError('POST /documents', error);
   }
 }
-

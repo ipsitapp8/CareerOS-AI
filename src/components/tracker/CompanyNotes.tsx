@@ -14,22 +14,17 @@ export default function CompanyNotes({ companyId, initialNotes }: CompanyNotesPr
   const [notes, setNotes] = useState(initialNotes);
   const [status, setStatus] = useState<SaveStatus>('idle');
   const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const isFirstMount = useRef(true);
 
-  // Clear timeout on unmount
+  // Cancel any pending autosave when the component goes away.
   useEffect(() => {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, []);
 
-  // Update local notes if initialNotes changes from parent fetch
-  useEffect(() => {
-    if (initialNotes !== notes && isFirstMount.current) {
-      setNotes(initialNotes);
-      isFirstMount.current = false;
-    }
-  }, [initialNotes]);
+  // `initialNotes` is deliberately not synced back into state: the parent only renders this
+  // component once the company has loaded, so the initial value is already correct, and
+  // re-syncing would overwrite whatever the user is currently typing.
 
   const saveNotes = async (text: string) => {
     setStatus('saving');

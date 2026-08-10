@@ -1,10 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthSession, unauthorizedResponse } from '@/services/auth/helpers';
-import { getChatHistory, sendMessageToCoach, clearChatLogs, sendMessageSchema } from '@/services/tracker/coach';
-import { aiRateLimiter } from '@/services/tracker/rateLimiter';
+import { getAuthSession } from '@/services/auth/helpers';
+import {
+  getChatHistory,
+  sendMessageToCoach,
+  clearChatLogs,
+  sendMessageSchema,
+} from '@/services/tracker/coach';
+import { aiRateLimiter } from '@/lib/rateLimit';
+import {
+  handleRouteError,
+  rateLimitedResponse,
+  unauthorizedResponse,
+  validationResponse,
+} from '@/lib/errors';
 
-
-export async function GET(req: NextRequest) {
+export async function GET() {
   const session = await getAuthSession();
   if (!session) return unauthorizedResponse();
 
@@ -12,11 +22,7 @@ export async function GET(req: NextRequest) {
     const history = await getChatHistory(session.userId);
     return NextResponse.json({ history });
   } catch (error) {
-    console.error('GET /coach/chat error:', error);
-    return NextResponse.json(
-      { error: { code: 'INTERNAL_SERVER_ERROR', message: 'Failed to fetch chat logs' } },
-      { status: 500 }
-    );
+    return handleRouteError('GET /coach/chat', error);
   }
 }
 
@@ -24,37 +30,26 @@ export async function POST(req: NextRequest) {
   const session = await getAuthSession();
   if (!session) return unauthorizedResponse();
 
-  if (!aiRateLimiter.checkLimit(session.userId)) {
-    return NextResponse.json(
-      { error: { code: 'TOO_MANY_REQUESTS', message: 'You have exceeded the maximum limit of 5 AI requests per minute.' } },
-      { status: 429 }
+  const limit = aiRateLimiter.check(session.userId);
+  if (!limit.allowed) {
+    return rateLimitedResponse(
+      limit.retryAfter,
+      'You have exceeded the limit of 5 AI requests per minute. Please try again shortly.'
     );
   }
 
-
   try {
-    const body = await req.json();
-    const parsed = sendMessageSchema.safeParse(body);
+    const parsed = sendMessageSchema.safeParse(await req.json());
+    if (!parsed.success) return validationResponse(parsed.error);
 
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: { code: 'VALIDATION_FAILED', message: parsed.error.issues[0].message } },
-        { status: 400 }
-      );
-    }
-
-    const reply = await sendMessageToCoach(session.userId, parsed.data);
-    return NextResponse.json({ message: reply }, { status: 201 });
+    const message = await sendMessageToCoach(session.userId, parsed.data);
+    return NextResponse.json({ message }, { status: 201 });
   } catch (error) {
-    console.error('POST /coach/chat error:', error);
-    return NextResponse.json(
-      { error: { code: 'INTERNAL_SERVER_ERROR', message: 'Failed to process message' } },
-      { status: 500 }
-    );
+    return handleRouteError('POST /coach/chat', error);
   }
 }
 
-export async function DELETE(req: NextRequest) {
+export async function DELETE() {
   const session = await getAuthSession();
   if (!session) return unauthorizedResponse();
 
@@ -62,10 +57,6 @@ export async function DELETE(req: NextRequest) {
     await clearChatLogs(session.userId);
     return new NextResponse(null, { status: 204 });
   } catch (error) {
-    console.error('DELETE /coach/chat error:', error);
-    return NextResponse.json(
-      { error: { code: 'INTERNAL_SERVER_ERROR', message: 'Failed to clear chat logs' } },
-      { status: 500 }
-    );
+    return handleRouteError('DELETE /coach/chat', error);
   }
 }

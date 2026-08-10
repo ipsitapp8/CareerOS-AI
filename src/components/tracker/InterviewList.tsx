@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Plus, Pencil, Trash2, Users } from 'lucide-react';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
+import ErrorBanner from '../ui/ErrorBanner';
 import InterviewModal from './InterviewModal';
+import { useApiResource } from '@/hooks/useApiResource';
 import styles from './InterviewList.module.css';
 
 export interface InterviewItem {
@@ -25,26 +27,24 @@ export interface InterviewItem {
 
 type StatusFilter = 'all' | 'scheduled' | 'completed' | 'cancelled';
 
+const EMPTY_INTERVIEWS: InterviewItem[] = [];
+
 export default function InterviewList() {
-  const [interviews, setInterviews] = useState<InterviewItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedInterview, setSelectedInterview] = useState<InterviewItem | undefined>(undefined);
 
-  const fetchInterviews = async () => {
-    try {
-      const res = await fetch('/api/v1/interviews');
-      const data = await res.json();
-      if (res.ok) setInterviews(data.interviews || []);
-    } catch (err) {
-      console.error('Failed to fetch interviews:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { fetchInterviews(); }, []);
+  const {
+    data: interviews,
+    setData: setInterviews,
+    loading,
+    error,
+    refresh: fetchInterviews,
+  } = useApiResource<InterviewItem[]>(
+    '/api/v1/interviews',
+    (payload) => (payload as { interviews?: InterviewItem[] }).interviews ?? [],
+    EMPTY_INTERVIEWS
+  );
 
   const filteredInterviews = interviews.filter((i) =>
     filter === 'all' ? true : i.status === filter
@@ -54,7 +54,7 @@ export default function InterviewList() {
     if (!confirm('Delete this interview round?')) return;
     try {
       const res = await fetch(`/api/v1/interviews/${id}`, { method: 'DELETE' });
-      if (res.ok) setInterviews(interviews.filter((i) => i.id !== id));
+      if (res.ok) setInterviews((current) => current.filter((i) => i.id !== id));
     } catch (err) {
       console.error('Delete interview error:', err);
     }
@@ -95,6 +95,8 @@ export default function InterviewList() {
 
   return (
     <div className={styles.container}>
+      <ErrorBanner message={error} onRetry={fetchInterviews} />
+
       <div className={styles.toolbar}>
         <div className={styles.filterGroup}>
           {(['all', 'scheduled', 'completed', 'cancelled'] as StatusFilter[]).map((s) => (
@@ -167,6 +169,9 @@ export default function InterviewList() {
 
       {isModalOpen && (
         <InterviewModal
+          // Remounts the form when a different interview is opened, so its fields re-seed
+          // from props instead of needing a prop-to-state sync effect.
+          key={selectedInterview?.id ?? 'new'}
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
           onSave={handleSave}

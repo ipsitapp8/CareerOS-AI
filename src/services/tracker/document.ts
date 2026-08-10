@@ -1,24 +1,62 @@
 import { db } from '../../db';
 import { documents } from '../../db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, desc } from 'drizzle-orm';
 import { z } from 'zod';
 import { promises as fs } from 'fs';
-import { join } from 'path';
-import { v4 as uuidv4 } from 'uuid';
+import { basename, join } from 'path';
+import { randomUUID } from 'crypto';
+import { AppError } from '../../lib/errors';
 
 // ----- Zod Schemas -----
 export const createDocumentSchema = z.object({
-  title: z.string().min(1, 'Title required'),
-  category: z.enum(['resume', 'cover_letter', 'offer_letter', 'transcript', 'other']).default('other'),
+  title: z.string().trim().min(1, 'Title required').max(255, 'Title must be 255 characters or fewer'),
+  category: z
+    .enum(['resume', 'cover_letter', 'offer_letter', 'transcript', 'other'])
+    .default('other'),
 });
 
 export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;
 
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB
+
 /**
- * Lists all documents belonging to a user.
+ * Extensions we accept, each mapped to the single content type we will serve it back as.
+ * The browser-supplied `file.type` is never trusted for storage or playback — an attacker
+ * could claim `text/html` on a `.png` and turn a download into a stored XSS.
+ */
+const ALLOWED_UPLOADS: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  txt: 'text/plain',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+};
+
+export const ALLOWED_UPLOAD_EXTENSIONS = Object.keys(ALLOWED_UPLOADS);
+
+/** Absolute path of the directory that backs document storage. */
+export function uploadsDir() {
+  return join(process.cwd(), 'uploads');
+}
+
+/**
+ * Resolves a stored `filePath` to an absolute path inside the uploads directory.
+ *
+ * Only the basename is ever used, so a stored value can never escape the uploads
+ * directory, and rows written by older builds (which stored absolute paths) still
+ * resolve correctly.
+ */
+export function resolveStoredPath(storedPath: string) {
+  return join(uploadsDir(), basename(storedPath));
+}
+
+/**
+ * Lists all documents belonging to a user, newest first.
  */
 export async function listDocuments(userId: string) {
-  const rows = await db
+  return db
     .select({
       id: documents.id,
       title: documents.title,
@@ -31,13 +69,11 @@ export async function listDocuments(userId: string) {
     })
     .from(documents)
     .where(eq(documents.userId, userId))
-    .orderBy(documents.createdAt);
-
-  return rows;
+    .orderBy(desc(documents.createdAt));
 }
 
 /**
- * Retrieves a single document metadata.
+ * Retrieves a single document's metadata, scoped to its owner.
  */
 export async function getDocumentMeta(userId: string, docId: string) {
   const [doc] = await db
@@ -49,69 +85,82 @@ export async function getDocumentMeta(userId: string, docId: string) {
 }
 
 /**
- * Saves an uploaded file and creates a DB record.
+ * Saves an uploaded file to disk and creates the matching DB record.
  */
 export async function createDocument(
   userId: string,
   file: File,
   input: CreateDocumentInput
 ) {
-  // 1. Enforce size limit (10MB)
-  const MAX_SIZE = 10 * 1024 * 1024;
-  if (file.size > MAX_SIZE) {
-    throw new Error('File size exceeds the 10MB limit.');
+  if (file.size === 0) {
+    throw new AppError('VALIDATION_FAILED', 'The uploaded file is empty.');
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new AppError('PAYLOAD_TOO_LARGE', 'File size exceeds the 10MB limit.');
   }
 
-  // 2. Enforce extension whitelist
-  const allowedExtensions = ['pdf', 'docx', 'doc', 'txt', 'jpg', 'jpeg', 'png'];
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  if (!allowedExtensions.includes(ext)) {
-    throw new Error('Unsupported file format. Allowed formats: PDF, DOCX, DOC, TXT, JPG, PNG.');
+  const contentType = ALLOWED_UPLOADS[ext];
+  if (!contentType) {
+    throw new AppError(
+      'UNSUPPORTED_MEDIA_TYPE',
+      'Unsupported file format. Allowed formats: PDF, DOCX, DOC, TXT, JPG, PNG.'
+    );
   }
 
-  // Ensure uploads folder exists
-  const uploadsDir = join(process.cwd(), 'uploads');
-  await fs.mkdir(uploadsDir, { recursive: true });
+  const dir = uploadsDir();
+  await fs.mkdir(dir, { recursive: true });
 
-  const generatedFileName = `${uuidv4()}.${ext}`;
-  const filePath = join(uploadsDir, generatedFileName);
-
-
-  // Stream file to disk
+  // The stored name is server-generated; the user's original name is kept as metadata only.
+  const storedFileName = `${randomUUID()}.${ext}`;
   const arrayBuffer = await file.arrayBuffer();
-  await fs.writeFile(filePath, Buffer.from(arrayBuffer));
+  await fs.writeFile(join(dir, storedFileName), Buffer.from(arrayBuffer));
 
-  const [record] = await db
-    .insert(documents)
-    .values({
-      userId,
-      title: input.title,
-      fileName: file.name,
-      fileType: file.type,
-      fileSize: file.size,
-      filePath: filePath,
-      category: input.category,
-    })
-    .returning();
+  try {
+    const [record] = await db
+      .insert(documents)
+      .values({
+        userId,
+        title: input.title,
+        fileName: sanitizeFileName(file.name),
+        fileType: contentType,
+        fileSize: file.size,
+        filePath: storedFileName,
+        category: input.category,
+      })
+      .returning();
 
-  return record;
+    return record;
+  } catch (error) {
+    // Don't leave an orphaned blob on disk if the insert fails.
+    await fs.unlink(join(dir, storedFileName)).catch(() => {});
+    throw error;
+  }
 }
 
 /**
- * Deletes a document and its file from storage.
+ * Deletes a document record and its backing file.
  */
 export async function deleteDocument(userId: string, docId: string) {
   const doc = await getDocumentMeta(userId, docId);
   if (!doc) return false;
 
-  // Remove file from disk (ignore errors)
-  try {
-    await fs.unlink(doc.filePath);
-  } catch (_) {}
-
   await db
     .delete(documents)
     .where(and(eq(documents.id, docId), eq(documents.userId, userId)));
 
+  // Best effort: the record is already gone, so a missing blob is not an error.
+  await fs.unlink(resolveStoredPath(doc.filePath)).catch(() => {});
+
   return true;
+}
+
+/**
+ * Strips path separators and control characters from a user-supplied file name so it is
+ * safe to store and to echo back in a `Content-Disposition` header.
+ */
+export function sanitizeFileName(name: string) {
+  const withoutPath = basename(name.replace(/\\/g, '/'));
+  const cleaned = withoutPath.replace(/[\x00-\x1f\x7f"]/g, '').trim();
+  return cleaned.slice(0, 255) || 'document';
 }

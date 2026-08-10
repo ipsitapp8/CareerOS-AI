@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Save, Printer, Eye, Sparkles } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { marked } from 'marked';
+import { renderMarkdown } from '@/lib/markdown';
 import Button from '../ui/Button';
 import styles from './ResumeEditor.module.css';
 
@@ -66,13 +66,15 @@ export default function ResumeEditor({ resumeId }: ResumeEditorProps) {
     loadResume();
   }, [resumeId, router]);
 
-  // Update markdown compiler output whenever content changes
+  // Recompile the live preview whenever the draft changes.
   useEffect(() => {
-    const compileMarkdown = async () => {
-      const parsed = await marked.parse(content);
-      setHtml(parsed);
+    let cancelled = false;
+    void renderMarkdown(content).then((parsed) => {
+      if (!cancelled) setHtml(parsed);
+    });
+    return () => {
+      cancelled = true;
     };
-    compileMarkdown();
   }, [content]);
 
   // Fetch job applications list for AI dropdown
@@ -91,36 +93,42 @@ export default function ResumeEditor({ resumeId }: ResumeEditorProps) {
     loadApps();
   }, []);
 
-  // Sync suggestion markdown to HTML when report changes
+  // Model-authored suggestions are untrusted input; renderMarkdown sanitizes them.
   useEffect(() => {
-    const compileSuggestions = async () => {
-      if (report?.suggestions) {
-        const parsed = await marked.parse(report.suggestions);
-        setReportHtml(parsed);
-      } else {
-        setReportHtml('');
-      }
+    let cancelled = false;
+    void renderMarkdown(report?.suggestions ?? '').then((parsed) => {
+      if (!cancelled) setReportHtml(parsed);
+    });
+    return () => {
+      cancelled = true;
     };
-    compileSuggestions();
   }, [report]);
 
-  // Fetch recent analysis for this resume if any
+  // Restore the most recent analysis *for this resume*. The endpoint returns the user's
+  // whole history newest-first, so it has to be filtered by resume — otherwise opening one
+  // draft would show the score from a different one.
   useEffect(() => {
-    const fetchRecentAnalysis = async () => {
+    const controller = new AbortController();
+
+    void (async () => {
       try {
-        const res = await fetch(`/api/v1/analyses`);
+        const res = await fetch('/api/v1/analyses', { signal: controller.signal });
+        if (!res.ok) return;
+
         const data = await res.json();
-        if (res.ok && data.analyses && data.analyses.length > 0) {
-          // Find the newest analysis for this resumeId if listing returns resume context
-          // For simplicity, take the first matching or newest overall
-          setReport(data.analyses[0]);
-        }
+        const latest = (data.analyses ?? []).find(
+          (entry: { resumeId?: string }) => entry.resumeId === resumeId
+        );
+        if (latest && !controller.signal.aborted) setReport(latest);
       } catch (err) {
-        console.error('Error fetching reports:', err);
+        if ((err as Error)?.name !== 'AbortError') {
+          console.error('Error fetching analysis history:', err);
+        }
       }
-    };
-    fetchRecentAnalysis();
-  }, []);
+    })();
+
+    return () => controller.abort();
+  }, [resumeId]);
 
   // Autosave handler (1s debounce)
   const triggerAutosave = (newTitle: string, newContent: string) => {

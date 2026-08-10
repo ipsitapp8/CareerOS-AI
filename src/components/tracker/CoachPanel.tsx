@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Send, Trash2, Sparkles } from 'lucide-react';
-import { marked } from 'marked';
+import { renderMarkdown } from '@/lib/markdown';
 import Button from '../ui/Button';
 import styles from './CoachPanel.module.css';
 
@@ -70,19 +70,23 @@ export default function CoachPanel({ isMockMode = false }: CoachPanelProps) {
     loadApps();
   }, []);
 
-  // Render markdown for assistant messages
+  // Render assistant messages from Markdown to sanitized HTML.
   useEffect(() => {
-    const renderAll = async () => {
-      const newRendered = new Map<string, string>();
+    let cancelled = false;
+
+    void (async () => {
+      const rendered = new Map<string, string>();
       for (const msg of messages) {
         if (msg.sender === 'assistant') {
-          const html = await marked.parse(msg.message);
-          newRendered.set(msg.id, html);
+          rendered.set(msg.id, await renderMarkdown(msg.message));
         }
       }
-      setRenderedMessages(newRendered);
+      if (!cancelled) setRenderedMessages(rendered);
+    })();
+
+    return () => {
+      cancelled = true;
     };
-    renderAll();
   }, [messages]);
 
   const handleSend = async () => {
@@ -205,8 +209,10 @@ export default function CoachPanel({ isMockMode = false }: CoachPanelProps) {
               className={`${styles.messageRow} ${msg.sender === 'user' ? styles.userRow : styles.assistantRow}`}
             >
               <div className={`${styles.bubble} ${msg.sender === 'user' ? styles.userBubble : styles.assistantBubble}`}>
-                {msg.sender === 'assistant' ? (
-                  <div dangerouslySetInnerHTML={{ __html: renderedMessages.get(msg.id) || msg.message }} />
+                {msg.sender === 'assistant' && renderedMessages.has(msg.id) ? (
+                  // Safe: renderMarkdown sanitizes with DOMPurify. Until it resolves the
+                  // message renders as plain text rather than as unsanitized HTML.
+                  <div dangerouslySetInnerHTML={{ __html: renderedMessages.get(msg.id)! }} />
                 ) : (
                   msg.message
                 )}

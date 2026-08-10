@@ -35,7 +35,21 @@ button, input, select, textarea {
   color: inherit;
   background: none;
   border: none;
+}
+
+/*
+  Suppress the focus ring only for pointer interaction. Removing `outline` outright — as this
+  previously did — leaves keyboard users with no visible focus position at all, which fails
+  WCAG 2.4.7. `:focus-visible` keeps the ring exactly where it is needed.
+*/
+:is(button, input, select, textarea, a, [tabindex]):focus {
   outline: none;
+}
+
+:is(button, input, select, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
 button {
@@ -93,4 +107,38 @@ button:disabled, input:disabled, textarea:disabled {
 
 .animate-pulse-slow {
   animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/*
+  Lets keyboard users jump past the sidebar to the page content. Visually hidden until
+  focused, at which point it becomes a normal, visible link.
+*/
+.skip-link {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  padding: 10px 16px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-focus);
+  border-radius: 0 0 var(--radius-md) 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  transform: translateY(-120%);
+  transition: transform 0.15s ease;
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+/* Honour the OS-level motion preference rather than animating regardless. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -13,6 +13,10 @@
 # testing
 /coverage
 
+# user-uploaded documents (local filesystem storage — never commit these)
+/uploads/*
+!/uploads/.gitkeep
+
 # next.js
 /.next/
 /out/
@@ -30,8 +34,10 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files — real values never get committed
 .env*
+# ...but the template must be, since setup instructions say to copy it
+!.env.example
 
 # vercel
 .vercel

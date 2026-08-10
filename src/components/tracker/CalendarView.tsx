@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import ErrorBanner from '../ui/ErrorBanner';
+import { useApiResource } from '@/hooks/useApiResource';
 import styles from './CalendarView.module.css';
 
 interface CalendarEvent {
@@ -14,28 +16,25 @@ interface CalendarEvent {
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MAX_VISIBLE_EVENTS = 2;
+const EMPTY_EVENTS: CalendarEvent[] = [];
 
 export default function CalendarView() {
   const today = new Date();
   const [month, setMonth] = useState(today.getMonth() + 1);
   const [year, setYear] = useState(today.getFullYear());
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  const fetchEvents = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/v1/calendar?month=${month}&year=${year}`);
-      const data = await res.json();
-      if (res.ok) setEvents(data.events || []);
-    } catch (err) {
-      console.error('Failed to fetch calendar events:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [month, year]);
-
-  useEffect(() => { fetchEvents(); }, [fetchEvents]);
+  // The URL carries the month, so paging the calendar refetches automatically and the
+  // hook cancels the request for the month the user just navigated away from.
+  const {
+    data: events,
+    loading,
+    error,
+    refresh: fetchEvents,
+  } = useApiResource<CalendarEvent[]>(
+    `/api/v1/calendar?month=${month}&year=${year}`,
+    (payload) => (payload as { events?: CalendarEvent[] }).events ?? [],
+    EMPTY_EVENTS
+  );
 
   const goToPrev = () => {
     if (month === 1) { setMonth(12); setYear(year - 1); }
@@ -98,6 +97,8 @@ export default function CalendarView() {
 
   return (
     <div className={styles.container}>
+      <ErrorBanner message={error} onRetry={fetchEvents} />
+
       <div className={styles.header}>
         <div className={styles.navGroup}>
           <button onClick={goToPrev} className={styles.navBtn} aria-label="Previous month">

@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { getAuthSession, unauthorizedResponse } from '@/services/auth/helpers';
 import { getAnalytics } from '@/services/tracker/analytics';
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   const session = await getAuthSession();
   if (!session) return unauthorizedResponse();
 

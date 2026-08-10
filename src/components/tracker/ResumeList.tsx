@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Copy, Trash2, FileText, CheckCircle } from 'lucide-react';
+import React from 'react';
+import { Plus, Edit2, Copy, Trash2, FileText } from 'lucide-react';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
+import ErrorBanner from '../ui/ErrorBanner';
 import { useRouter } from 'next/navigation';
+import { useApiResource } from '@/hooks/useApiResource';
 import styles from './ResumeList.module.css';
 
 export interface ResumeItem {
@@ -15,26 +17,21 @@ export interface ResumeItem {
   updatedAt: string;
 }
 
+const EMPTY_RESUMES: ResumeItem[] = [];
+
 export default function ResumeList() {
-  const [resumesList, setResumesList] = useState<ResumeItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const router = useRouter();
-
-  const fetchResumes = async () => {
-    try {
-      const res = await fetch('/api/v1/resumes');
-      const data = await res.json();
-      if (res.ok) setResumesList(data.resumes || []);
-    } catch (err) {
-      console.error('Failed to fetch resumes:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchResumes();
-  }, []);
+  const {
+    data: resumesList,
+    setData: setResumesList,
+    loading,
+    error,
+    refresh: fetchResumes,
+  } = useApiResource<ResumeItem[]>(
+    '/api/v1/resumes',
+    (payload) => (payload as { resumes?: ResumeItem[] }).resumes ?? [],
+    EMPTY_RESUMES
+  );
 
   const handleCreate = async () => {
     const title = prompt('Enter resume draft title:', 'My Resume Draft');
@@ -81,7 +78,7 @@ export default function ResumeList() {
         method: 'DELETE',
       });
       if (res.ok) {
-        setResumesList(resumesList.filter((r) => r.id !== id));
+        setResumesList((current) => current.filter((r) => r.id !== id));
       } else {
         alert('Failed to delete resume');
       }
@@ -121,6 +118,8 @@ export default function ResumeList() {
 
   return (
     <div className={styles.container}>
+      <ErrorBanner message={error} onRetry={fetchResumes} />
+
       <div className={styles.toolbar}>
         <div />
         <Button variant="primary" size="sm" onClick={handleCreate}>

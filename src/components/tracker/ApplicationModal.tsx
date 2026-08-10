@@ -21,38 +21,20 @@ export default function ApplicationModal({
   application,
 }: ApplicationModalProps) {
   const isEdit = !!application;
-  
-  const [jobTitle, setJobTitle] = useState('');
-  const [companyName, setCompanyName] = useState('');
-  const [stage, setStage] = useState<PipelineStage>('wishlist');
-  const [jobUrl, setJobUrl] = useState('');
-  const [salaryRange, setSalaryRange] = useState('');
-  const [targetDate, setTargetDate] = useState('');
-  const [referralInfo, setReferralInfo] = useState('');
+
+  // Seeded directly from props rather than synced by an effect. The parent passes a `key`
+  // derived from the application id, so React remounts this component — and re-runs these
+  // initialisers — whenever a different application is opened.
+  const [jobTitle, setJobTitle] = useState(application?.jobTitle ?? '');
+  const [companyName, setCompanyName] = useState(application?.company.name ?? '');
+  const [stage, setStage] = useState<PipelineStage>(application?.stage ?? 'wishlist');
+  const [jobUrl, setJobUrl] = useState(application?.jobUrl ?? '');
+  const [salaryRange, setSalaryRange] = useState(application?.salaryRange ?? '');
+  const [targetDate, setTargetDate] = useState(application?.targetDate ?? '');
+  const [referralInfo, setReferralInfo] = useState(application?.referralInfo ?? '');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  // Pre-populate if editing
-  useEffect(() => {
-    if (application) {
-      setJobTitle(application.jobTitle);
-      setCompanyName(application.company.name);
-      setStage(application.stage);
-      setJobUrl(application.jobUrl || '');
-      setSalaryRange(application.salaryRange || '');
-      setTargetDate(application.targetDate || '');
-      setReferralInfo(application.referralInfo || '');
-    } else {
-      setJobTitle('');
-      setCompanyName('');
-      setStage('wishlist');
-      setJobUrl('');
-      setSalaryRange('');
-      setTargetDate('');
-      setReferralInfo('');
-    }
-  }, [application]);
 
   // Handle ESC key close
   useEffect(() => {

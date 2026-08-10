@@ -113,7 +113,9 @@ export async function updateResume(userId: string, id: string, input: UpdateResu
 
   if (!existing) return null;
 
-  const updateData: Record<string, any> = { updatedAt: new Date() };
+  // Only the fields actually present in the request are written, so a partial update never
+  // clobbers untouched columns.
+  const updateData: Partial<typeof resumes.$inferInsert> = { updatedAt: new Date() };
   if (input.title !== undefined) updateData.title = input.title;
   if (input.content !== undefined) updateData.content = input.content;
   if (input.isActive !== undefined) updateData.isActive = input.isActive;

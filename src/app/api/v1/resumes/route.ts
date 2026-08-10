@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthSession, unauthorizedResponse } from '@/services/auth/helpers';
 import { listResumes, createResume, createResumeSchema } from '@/services/tracker/resume';
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   const session = await getAuthSession();
   if (!session) return unauthorizedResponse();
 

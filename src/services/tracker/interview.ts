@@ -6,7 +6,7 @@ import { z } from 'zod';
 // --- Zod Schemas ---
 
 export const createInterviewSchema = z.object({
-  applicationId: z.string().uuid('Invalid application ID'),
+  applicationId: z.uuid('Invalid application ID'),
   roundName: z.string().min(1, 'Round name is required').max(255),
   scheduledAt: z.string().min(1, 'Scheduled date/time is required'),
   interviewerNames: z.array(z.string().max(255)).optional().default([]),
