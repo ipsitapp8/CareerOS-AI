@@ -8,6 +8,7 @@ import { clientKey, signupRateLimiter } from '@/lib/rateLimit';
 import {
   errorResponse,
   handleRouteError,
+  hasPostgresCode,
   rateLimitedResponse,
   validationResponse,
 } from '@/lib/errors';
@@ -70,10 +71,5 @@ export async function POST(req: NextRequest) {
 }
 
 function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === UNIQUE_VIOLATION
-  );
+  return hasPostgresCode(error, UNIQUE_VIOLATION);
 }
