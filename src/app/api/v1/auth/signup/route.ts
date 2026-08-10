@@ -1,77 +1,53 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '../../../../../db';
-import { users, profiles } from '../../../../../db/schema';
-import { eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { users, profiles } from '@/db/schema';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
+import { BCRYPT_ROUNDS } from '@/lib/auth';
+import { clientKey, signupRateLimiter } from '@/lib/rateLimit';
+import {
+  errorResponse,
+  handleRouteError,
+  rateLimitedResponse,
+  validationResponse,
+} from '@/lib/errors';
 
 const signupSchema = z.object({
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(8, 'Password must be at least 8 characters long'),
+  email: z.email('Invalid email address').max(255, 'Email is too long'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters long')
+    // bcrypt only considers the first 72 bytes; rejecting longer input avoids the
+    // surprise of two different long passwords both being accepted.
+    .max(72, 'Password must be 72 characters or fewer'),
 });
 
+/** Postgres unique-violation code — two concurrent signups can race past the SELECT. */
+const UNIQUE_VIOLATION = '23505';
+
 export async function POST(req: NextRequest) {
+  const limit = signupRateLimiter.check(clientKey(req));
+  if (!limit.allowed) {
+    return rateLimitedResponse(limit.retryAfter, 'Too many signup attempts. Please try again later.');
+  }
+
   try {
-    const body = await req.json();
-    const parsed = signupSchema.safeParse(body);
-    
-    if (!parsed.success) {
-      return NextResponse.json(
-        { 
-          error: { 
-            code: 'VALIDATION_FAILED', 
-            message: parsed.error.issues[0].message 
-          } 
-        },
-        { status: 400 }
-      );
-    }
+    const parsed = signupSchema.safeParse(await req.json());
+    if (!parsed.success) return validationResponse(parsed.error);
 
-    const { email, password } = parsed.data;
-    const normalizedEmail = email.toLowerCase().trim();
+    const email = parsed.data.email.toLowerCase().trim();
+    const passwordHash = await bcrypt.hash(parsed.data.password, BCRYPT_ROUNDS);
+    const localPart = email.split('@')[0];
 
-    // Check if user already exists
-    const [existingUser] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, normalizedEmail))
-      .limit(1);
-
-    if (existingUser) {
-      return NextResponse.json(
-        { 
-          error: { 
-            code: 'USER_ALREADY_EXISTS', 
-            message: 'Email is already registered' 
-          } 
-        },
-        { status: 400 }
-      );
-    }
-
-    // Hash password
-    const saltRounds = 10;
-    const passwordHash = await bcrypt.hash(password, saltRounds);
-    
-    // Default name from email prefix
-    const defaultName = normalizedEmail.split('@')[0];
-
-    // Transaction to insert user and profile
     const newUser = await db.transaction(async (tx) => {
       const [insertedUser] = await tx
         .insert(users)
-        .values({
-          email: normalizedEmail,
-          passwordHash,
-        })
-        .returning({
-          id: users.id,
-          email: users.email,
-        });
+        .values({ email, passwordHash })
+        .returning({ id: users.id, email: users.email });
 
       await tx.insert(profiles).values({
         id: insertedUser.id,
-        fullName: defaultName.charAt(0).toUpperCase() + defaultName.slice(1),
+        fullName: localPart.charAt(0).toUpperCase() + localPart.slice(1),
         experienceLevel: 'entry',
         skills: [],
       });
@@ -80,24 +56,24 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json(
-      { 
-        user: { 
-          id: newUser.id, 
-          email: newUser.email 
-        } 
-      },
+      { user: { id: newUser.id, email: newUser.email } },
       { status: 201 }
     );
   } catch (error) {
-    console.error('Signup error:', error);
-    return NextResponse.json(
-      { 
-        error: { 
-          code: 'INTERNAL_SERVER_ERROR', 
-          message: 'An unexpected error occurred during signup' 
-        } 
-      },
-      { status: 500 }
-    );
+    // Let the database's unique constraint be the single source of truth for "already
+    // registered", rather than a check-then-insert that two requests can both pass.
+    if (isUniqueViolation(error)) {
+      return errorResponse('CONFLICT', 'Email is already registered');
+    }
+    return handleRouteError('POST /auth/signup', error);
   }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === UNIQUE_VIOLATION
+  );
 }

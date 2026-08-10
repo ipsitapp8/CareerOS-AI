@@ -7,7 +7,7 @@ import { env } from '../../config/env';
 export const sendMessageSchema = z.object({
   message: z.string().min(1, 'Message cannot be empty'),
   isMockMode: z.boolean().optional().default(false),
-  targetApplicationId: z.string().uuid().optional(),
+  targetApplicationId: z.uuid().optional(),
 });
 
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
@@ -81,7 +81,7 @@ ${appInfo}
 Help the user with job search strategy, negotiating offers, resume advice, networking tips, and career progression. Keep answers practical, structured, and action-oriented.`;
 
   // 4. Save User Message in DB
-  const [userMsgRecord] = await db
+  await db
     .insert(chatMessages)
     .values({
       userId,

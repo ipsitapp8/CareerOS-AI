@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { Briefcase, Users, Building2, CalendarCheck } from 'lucide-react';
+import ErrorBanner from '../ui/ErrorBanner';
+import { useApiResource } from '@/hooks/useApiResource';
 import styles from './AnalyticsDashboard.module.css';
 
 interface AnalyticsSummary {
@@ -12,6 +14,12 @@ interface AnalyticsSummary {
   pipelineBreakdown: { stage: string; count: number }[];
   interviewStatusBreakdown: { status: string; count: number }[];
   weeklyApplications: { week: string; count: number }[];
+  conversionRates: {
+    applicationRate: number;
+    interviewRate: number;
+    offerRate: number;
+    rejectionRate: number;
+  };
 }
 
 const PIPELINE_COLORS: Record<string, string> = {
@@ -23,23 +31,11 @@ const PIPELINE_COLORS: Record<string, string> = {
 };
 
 export default function AnalyticsDashboard() {
-  const [data, setData] = useState<AnalyticsSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const fetchAnalytics = async () => {
-      try {
-        const res = await fetch('/api/v1/analytics');
-        const json = await res.json();
-        if (res.ok) setData(json.analytics);
-      } catch (err) {
-        console.error('Failed to fetch analytics:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchAnalytics();
-  }, []);
+  const { data, loading, error, refresh } = useApiResource<AnalyticsSummary | null>(
+    '/api/v1/analytics',
+    (payload) => (payload as { analytics?: AnalyticsSummary }).analytics ?? null,
+    null
+  );
 
   if (loading) {
     return (
@@ -54,9 +50,7 @@ export default function AnalyticsDashboard() {
   if (!data) {
     return (
       <div className={styles.container}>
-        <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 'var(--spacing-xl)' }}>
-          Unable to load analytics data.
-        </div>
+        <ErrorBanner message={error ?? 'Unable to load analytics data.'} onRetry={refresh} />
       </div>
     );
   }
@@ -71,8 +65,37 @@ export default function AnalyticsDashboard() {
     { label: 'Contacts', value: data.totalContacts, icon: Users, color: '#4ade80' },
   ];
 
+  const conversions = [
+    {
+      label: 'Submitted',
+      value: data.conversionRates.applicationRate,
+      hint: 'of tracked roles you actually applied to',
+      color: '#38bdf8',
+    },
+    {
+      label: 'Interview rate',
+      value: data.conversionRates.interviewRate,
+      hint: 'of submitted applications reached an interview',
+      color: '#fbbf24',
+    },
+    {
+      label: 'Offer rate',
+      value: data.conversionRates.offerRate,
+      hint: 'of submitted applications became an offer',
+      color: '#4ade80',
+    },
+    {
+      label: 'Rejection rate',
+      value: data.conversionRates.rejectionRate,
+      hint: 'of submitted applications were rejected',
+      color: '#f87171',
+    },
+  ];
+
   return (
     <div className={styles.container}>
+      <ErrorBanner message={error} onRetry={refresh} />
+
       {/* Stat Cards */}
       <div className={styles.statsGrid}>
         {stats.map((s) => {
@@ -87,6 +110,28 @@ export default function AnalyticsDashboard() {
             </div>
           );
         })}
+      </div>
+
+      {/* Conversion rates — measured against submitted applications, not the wishlist */}
+      <div className={styles.chartCard}>
+        <span className={styles.chartTitle}>Funnel conversion</span>
+        <div className={styles.conversionGrid}>
+          {conversions.map((rate) => (
+            <div key={rate.label} className={styles.conversionItem}>
+              <span className={styles.conversionValue} style={{ color: rate.color }}>
+                {rate.value}%
+              </span>
+              <span className={styles.conversionLabel}>{rate.label}</span>
+              <span className={styles.conversionHint}>{rate.hint}</span>
+              <div className={styles.conversionTrack}>
+                <div
+                  className={styles.conversionFill}
+                  style={{ width: `${Math.min(100, rate.value)}%`, background: rate.color }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Charts Row */}

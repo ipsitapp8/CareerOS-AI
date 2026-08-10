@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSession, signOut } from 'next-auth/react';
@@ -17,13 +17,15 @@ import {
   Sun,
   Moon,
   FileSearch,
+  type LucideIcon,
 } from 'lucide-react';
+import { useTheme } from '@/hooks/useTheme';
 import styles from './Sidebar.module.css';
 
 interface NavItem {
   label: string;
   href: string;
-  icon: React.ComponentType<any>;
+  icon: LucideIcon;
 }
 
 const navItems: NavItem[] = [
@@ -41,46 +43,35 @@ const navItems: NavItem[] = [
 export default function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-
-  // Initialize theme from document element
-  useEffect(() => {
-    const docTheme = document.documentElement.getAttribute('data-theme');
-    if (docTheme === 'light') {
-      setTheme('light');
-    }
-  }, []);
-
-  const toggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(nextTheme);
-    document.documentElement.setAttribute('data-theme', nextTheme);
-  };
+  const [theme, toggleTheme] = useTheme();
 
   const email = session?.user?.email || '';
   const initial = email ? email.charAt(0).toUpperCase() : '?';
   const name = email ? email.split('@')[0] : 'User';
 
   return (
-    <aside className={styles.sidebar}>
+    <aside className={styles.sidebar} aria-label="Sidebar">
       <div className={styles.brand}>
         <span className={styles.brandText}>
           Career<span className={styles.brandAccent}>OS</span> AI
         </span>
       </div>
 
-      <nav className={styles.nav}>
+      <nav className={styles.nav} aria-label="Main">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
-          
+
           return (
             <Link
               key={item.href}
               href={item.href}
+              // Announces the current page to screen readers, which otherwise get no signal
+              // from the purely visual active styling.
+              aria-current={isActive ? 'page' : undefined}
               className={`${styles.navLink} ${isActive ? styles.activeNavLink : ''}`}
             >
-              <Icon className={styles.navIcon} />
+              <Icon className={styles.navIcon} aria-hidden="true" />
               <span className={styles.brandText}>{item.label}</span>
             </Link>
           );

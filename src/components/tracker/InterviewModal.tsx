@@ -6,7 +6,16 @@ import { Application } from '../../types';
 import { InterviewItem } from './InterviewList';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
+import { useApiResource } from '@/hooks/useApiResource';
 import styles from '../tracker/ApplicationModal.module.css'; // reuse modal styling
+
+/** Converts an ISO timestamp to the `YYYY-MM-DDTHH:mm` form `<input type="datetime-local">` needs. */
+function toLocalInputValue(iso: string) {
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+const EMPTY_APPLICATIONS: Application[] = [];
 
 interface InterviewModalProps {
   isOpen: boolean;
@@ -23,48 +32,29 @@ export default function InterviewModal({
 }: InterviewModalProps) {
   const isEdit = !!interview;
 
-  const [applicationId, setApplicationId] = useState('');
-  const [roundName, setRoundName] = useState('');
-  const [scheduledAt, setScheduledAt] = useState('');
-  const [interviewerNames, setInterviewerNames] = useState('');
-  const [notes, setNotes] = useState('');
-  const [status, setStatus] = useState<'scheduled' | 'completed' | 'cancelled'>('scheduled');
-  const [applications, setApplications] = useState<Application[]>([]);
+  // Seeded from props; the parent supplies a `key` so a different interview remounts the
+  // form rather than needing a prop-to-state sync effect.
+  const [applicationId, setApplicationId] = useState(interview?.applicationId ?? '');
+  const [roundName, setRoundName] = useState(interview?.roundName ?? '');
+  const [scheduledAt, setScheduledAt] = useState(
+    interview ? toLocalInputValue(interview.scheduledAt) : ''
+  );
+  const [interviewerNames, setInterviewerNames] = useState(
+    interview?.interviewerNames?.join(', ') ?? ''
+  );
+  const [notes, setNotes] = useState(interview?.notes ?? '');
+  const [status, setStatus] = useState<'scheduled' | 'completed' | 'cancelled'>(
+    interview?.status ?? 'scheduled'
+  );
+
+  const { data: applications } = useApiResource<Application[]>(
+    '/api/v1/applications',
+    (payload) => (payload as { applications?: Application[] }).applications ?? [],
+    EMPTY_APPLICATIONS
+  );
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  // Fetch applications for the dropdown
-  useEffect(() => {
-    fetch('/api/v1/applications')
-      .then((r) => r.json())
-      .then((d) => setApplications(d.applications || []))
-      .catch(console.error);
-  }, []);
-
-  // Pre-populate if editing
-  useEffect(() => {
-    if (interview) {
-      setApplicationId(interview.applicationId);
-      setRoundName(interview.roundName);
-      // Convert ISO to datetime-local format
-      const dt = new Date(interview.scheduledAt);
-      const local = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
-        .toISOString()
-        .slice(0, 16);
-      setScheduledAt(local);
-      setInterviewerNames(interview.interviewerNames?.join(', ') || '');
-      setNotes(interview.notes || '');
-      setStatus(interview.status);
-    } else {
-      setApplicationId('');
-      setRoundName('');
-      setScheduledAt('');
-      setInterviewerNames('');
-      setNotes('');
-      setStatus('scheduled');
-    }
-  }, [interview]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

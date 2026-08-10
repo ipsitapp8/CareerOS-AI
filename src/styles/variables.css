@@ -20,6 +20,11 @@
   --status-error: #ef4444;
   --status-info: #3b82f6;
 
+  /* Inline failure surfaces (ErrorBanner) */
+  --color-danger-bg: rgba(239, 68, 68, 0.12);
+  --color-danger-border: rgba(239, 68, 68, 0.4);
+  --color-danger-text: #fca5a5;
+
   /* Spacing Scale */
   --spacing-xs: 4px;
   --spacing-sm: 8px;
@@ -65,4 +70,8 @@
   --status-warning: #d97706;
   --status-error: #dc2626;
   --status-info: #2563eb;
+
+  --color-danger-bg: rgba(220, 38, 38, 0.08);
+  --color-danger-border: rgba(220, 38, 38, 0.35);
+  --color-danger-text: #b91c1c;
 }

@@ -6,16 +6,16 @@ import { z } from 'zod';
 // --- Zod schemas ---
 
 export const updateCompanySchema = z.object({
-  website: z.string().url().max(255).optional().nullable().or(z.literal('')),
+  website: z.url().max(255).optional().nullable().or(z.literal('')),
   notes: z.string().optional().nullable(),
 });
 
 export const contactSchema = z.object({
   name: z.string().min(1, 'Name is required').max(255),
   role: z.string().max(255).optional().nullable().or(z.literal('')),
-  email: z.string().email('Invalid email format').optional().nullable().or(z.literal('')),
+  email: z.email('Invalid email format').optional().nullable().or(z.literal('')),
   phone: z.string().max(50).optional().nullable().or(z.literal('')),
-  linkedinUrl: z.string().url('Invalid LinkedIn URL').optional().nullable().or(z.literal('')),
+  linkedinUrl: z.url('Invalid LinkedIn URL').optional().nullable().or(z.literal('')),
 });
 
 export type UpdateCompanyInput = z.infer<typeof updateCompanySchema>;

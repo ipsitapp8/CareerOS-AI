@@ -10,6 +10,8 @@ import CompanyNotes from '../../../../components/tracker/CompanyNotes';
 import ContactList, { Contact } from '../../../../components/tracker/ContactList';
 import Button from '../../../../components/ui/Button';
 import Input from '../../../../components/ui/Input';
+import ErrorBanner from '../../../../components/ui/ErrorBanner';
+import { useApiResource } from '@/hooks/useApiResource';
 import { Application, PIPELINE_STAGES } from '../../../../types';
 import styles from './CompanyWorkspace.module.css';
 
@@ -32,39 +34,35 @@ export default function CompanyWorkspacePage({
   const resolvedParams = use(params);
   const companyId = resolvedParams.id;
 
-  const [company, setCompany] = useState<CompanyDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Stays null until the session is known, which keeps the hook idle rather than firing a
+  // request that would only 401.
+  const {
+    data: company,
+    setData: setCompany,
+    loading,
+    error,
+    refresh: fetchCompanyDetails,
+  } = useApiResource<CompanyDetail | null>(
+    status === 'authenticated' ? `/api/v1/companies/${companyId}` : null,
+    (payload) => (payload as { company?: CompanyDetail }).company ?? null,
+    null
+  );
 
   // Website edit states
   const [isEditingWebsite, setIsEditingWebsite] = useState(false);
   const [website, setWebsite] = useState('');
   const [websiteSaveLoading, setWebsiteSaveLoading] = useState(false);
 
-  const fetchCompanyDetails = async () => {
-    try {
-      const res = await fetch(`/api/v1/companies/${companyId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setCompany(data.company);
-        setWebsite(data.company.website || '');
-      } else {
-        router.push('/dashboard');
-      }
-    } catch (err) {
-      console.error('Failed to fetch company details:', err);
-      router.push('/dashboard');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
     if (status === 'unauthenticated') {
       router.push('/login');
-    } else if (status === 'authenticated') {
-      fetchCompanyDetails();
     }
-  }, [status, companyId, router]);
+  }, [status, router]);
+
+  const startEditingWebsite = () => {
+    setWebsite(company?.website ?? '');
+    setIsEditingWebsite(true);
+  };
 
   const handleSaveWebsite = async () => {
     let formattedUrl = website.trim();
@@ -82,8 +80,9 @@ export default function CompanyWorkspacePage({
 
       if (res.ok) {
         const data = await res.json();
-        setCompany(company ? { ...company, website: data.company.website } : null);
-        setWebsite(data.company.website || '');
+        setCompany((current) =>
+          current ? { ...current, website: data.company.website } : current
+        );
         setIsEditingWebsite(false);
       }
     } catch (err) {
@@ -103,7 +102,24 @@ export default function CompanyWorkspacePage({
     );
   }
 
-  if (!session || !company) return null;
+  if (!session) return null;
+
+  if (!company) {
+    return (
+      <DashboardShell title="Company Workspace">
+        <div className={styles.container}>
+          <Link href="/dashboard" className={styles.backBtn}>
+            <ArrowLeft size={14} />
+            Back to Tracker
+          </Link>
+          <ErrorBanner
+            message={error ?? 'This company could not be found.'}
+            onRetry={fetchCompanyDetails}
+          />
+        </div>
+      </DashboardShell>
+    );
+  }
 
   return (
     <DashboardShell>
@@ -112,6 +128,8 @@ export default function CompanyWorkspacePage({
           <ArrowLeft size={14} />
           Back to Tracker
         </Link>
+
+        <ErrorBanner message={error} onRetry={fetchCompanyDetails} />
 
         <header className={styles.header}>
           <div className={styles.headerLeft}>
@@ -130,7 +148,7 @@ export default function CompanyWorkspacePage({
                     No website recorded
                   </span>
                 )}
-                <button onClick={() => setIsEditingWebsite(true)} className={styles.editWebsiteBtn}>
+                <button onClick={startEditingWebsite} className={styles.editWebsiteBtn}>
                   <Pencil size={11} />
                   <span>Edit</span>
                 </button>

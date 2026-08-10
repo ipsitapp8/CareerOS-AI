@@ -1,0 +1,45 @@
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-sm, 8px);
+  padding: 12px 14px;
+  margin-bottom: var(--spacing-md, 16px);
+  border: 1px solid var(--color-danger-border, rgba(248, 113, 113, 0.4));
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-danger-bg, rgba(248, 113, 113, 0.1));
+  color: var(--color-danger-text, #fca5a5);
+  font-size: var(--font-size-sm, 0.875rem);
+  line-height: 1.5;
+}
+
+.icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.message {
+  flex: 1;
+  margin: 0;
+}
+
+.retry {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.retry:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.retry:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

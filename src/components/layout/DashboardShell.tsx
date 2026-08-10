@@ -11,7 +11,8 @@ export default function DashboardShell({ children, title }: DashboardShellProps)
   return (
     <div className={styles.container}>
       <Sidebar />
-      <main className={styles.main}>
+      {/* Target of the layout's skip link, so keyboard users can bypass the sidebar nav. */}
+      <main id="main" className={styles.main}>
         {title && (
           <header className={styles.header}>
             <h1 className={styles.headerTitle}>{title}</h1>

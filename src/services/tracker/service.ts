@@ -9,7 +9,7 @@ export const createApplicationSchema = z.object({
   jobTitle: z.string().min(1, 'Job title is required').max(255),
   companyName: z.string().min(1, 'Company name is required').max(255),
   stage: z.enum(['wishlist', 'applied', 'interviewing', 'offer', 'rejected']).default('wishlist'),
-  jobUrl: z.string().url().max(2048).optional().or(z.literal('')),
+  jobUrl: z.url().max(2048).optional().or(z.literal('')),
   salaryRange: z.string().max(100).optional().or(z.literal('')),
   targetDate: z.string().optional().or(z.literal('')),
   referralInfo: z.string().optional().or(z.literal('')),
@@ -18,7 +18,7 @@ export const createApplicationSchema = z.object({
 export const updateApplicationSchema = z.object({
   jobTitle: z.string().min(1).max(255).optional(),
   stage: z.enum(['wishlist', 'applied', 'interviewing', 'offer', 'rejected']).optional(),
-  jobUrl: z.string().url().max(2048).optional().nullable().or(z.literal('')),
+  jobUrl: z.url().max(2048).optional().nullable().or(z.literal('')),
   salaryRange: z.string().max(100).optional().nullable().or(z.literal('')),
   targetDate: z.string().optional().nullable().or(z.literal('')),
   referralInfo: z.string().optional().nullable().or(z.literal('')),
@@ -27,7 +27,7 @@ export const updateApplicationSchema = z.object({
 
 export const reorderSchema = z.object({
   reorders: z.array(z.object({
-    id: z.string().uuid(),
+    id: z.uuid(),
     stage: z.enum(['wishlist', 'applied', 'interviewing', 'offer', 'rejected']),
     position: z.number().int().min(0),
   })),

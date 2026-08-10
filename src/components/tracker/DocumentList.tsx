@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Plus, Download, Trash2, FileText, Sparkles } from 'lucide-react';
+import React, { useState } from 'react';
+import { Plus, Download, Trash2, FileText } from 'lucide-react';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
+import ErrorBanner from '../ui/ErrorBanner';
 import DocumentUploadModal from './DocumentUploadModal';
+import { useApiResource } from '@/hooks/useApiResource';
 import styles from './DocumentList.module.css';
 
 export interface DocumentItem {
@@ -20,27 +22,23 @@ export interface DocumentItem {
 
 type CategoryFilter = 'all' | 'resume' | 'cover_letter' | 'offer_letter' | 'transcript' | 'other';
 
+const EMPTY_DOCUMENTS: DocumentItem[] = [];
+
 export default function DocumentList() {
-  const [documents, setDocuments] = useState<DocumentItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<CategoryFilter>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const fetchDocuments = async () => {
-    try {
-      const res = await fetch('/api/v1/documents');
-      const data = await res.json();
-      if (res.ok) setDocuments(data.documents || []);
-    } catch (err) {
-      console.error('Failed to fetch documents:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchDocuments();
-  }, []);
+  const {
+    data: documents,
+    setData: setDocuments,
+    loading,
+    error,
+    refresh: fetchDocuments,
+  } = useApiResource<DocumentItem[]>(
+    '/api/v1/documents',
+    (payload) => (payload as { documents?: DocumentItem[] }).documents ?? [],
+    EMPTY_DOCUMENTS
+  );
 
   const filteredDocs = documents.filter((d) =>
     filter === 'all' ? true : d.category === filter
@@ -51,7 +49,7 @@ export default function DocumentList() {
     try {
       const res = await fetch(`/api/v1/documents/${id}`, { method: 'DELETE' });
       if (res.ok) {
-        setDocuments(documents.filter((d) => d.id !== id));
+        setDocuments((current) => current.filter((d) => d.id !== id));
       } else {
         alert('Failed to delete document.');
       }
@@ -82,6 +80,8 @@ export default function DocumentList() {
 
   return (
     <div className={styles.container}>
+      <ErrorBanner message={error} onRetry={fetchDocuments} />
+
       <div className={styles.toolbar}>
         <div style={{ display: 'flex', gap: 'var(--spacing-sm)', overflowX: 'auto', paddingBottom: '4px' }}>
           {(['all', 'resume', 'cover_letter', 'offer_letter', 'transcript', 'other'] as CategoryFilter[]).map((cat) => (
