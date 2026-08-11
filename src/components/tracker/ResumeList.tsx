@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
-import { Plus, Edit2, Copy, Trash2, FileText } from 'lucide-react';
+import React, { useState } from 'react';
+import { Plus, Edit2, Copy, Trash2, FileText, Sparkles, Globe, Eye } from 'lucide-react';
+import AIGenerateModal from '../resume/AIGenerateModal';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import ErrorBanner from '../ui/ErrorBanner';
@@ -16,6 +17,11 @@ export interface ResumeItem {
   id: string;
   title: string;
   isActive: boolean;
+  isPublic: boolean;
+  publicSlug: string | null;
+  viewCount: number;
+  /** True when the draft has structured data and therefore opens in the visual builder. */
+  isStructured: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -26,6 +32,7 @@ export default function ResumeList() {
   const router = useRouter();
   const { toast } = useToast();
   const { prompt } = useDialog();
+  const [showGenerator, setShowGenerator] = useState(false);
   const {
     data: resumesList,
     setData: setResumesList,
@@ -132,16 +139,24 @@ export default function ResumeList() {
 
       <div className={styles.toolbar}>
         <div />
-        <Button variant="primary" size="sm" onClick={handleCreate}>
-          <Plus size={16} style={{ marginRight: '6px' }} />
-          New Resume Draft
-        </Button>
+        <div style={{ display: 'flex', gap: 'var(--spacing-sm)' }}>
+          <Button variant="secondary" size="sm" onClick={handleCreate}>
+            <Plus size={16} style={{ marginRight: '6px' }} />
+            Blank Draft
+          </Button>
+          <Button variant="primary" size="sm" onClick={() => setShowGenerator(true)}>
+            <Sparkles size={16} style={{ marginRight: '6px' }} />
+            Build with AI
+          </Button>
+        </div>
       </div>
+
+      {showGenerator && <AIGenerateModal onClose={() => setShowGenerator(false)} />}
 
       {resumesList.length === 0 ? (
         <EmptyState
           title="No resumes yet"
-          description="Create your first resume draft or copy/paste existing Markdown to start analyzing it."
+          description="Let AI draft one from a short description of your background, or start from a blank Markdown draft."
           icon={<FileText size={32} />}
         />
       ) : (
@@ -150,12 +165,33 @@ export default function ResumeList() {
             <div key={r.id} className={`${styles.card} ${r.isActive ? styles.activeCard : ''}`}>
               <div className={styles.cardHeader}>
                 <span className={styles.title}>{r.title}</span>
-                {r.isActive && <span className={styles.activeBadge}>Active</span>}
+                <div className={styles.badges}>
+                  {r.isStructured && <span className={styles.builderBadge}>Builder</span>}
+                  {r.isActive && <span className={styles.activeBadge}>Active</span>}
+                </div>
               </div>
 
               <div className={styles.meta}>
-                <span>Created: {new Date(r.createdAt).toLocaleDateString()}</span>
                 <span>Updated: {new Date(r.updatedAt).toLocaleDateString()}</span>
+                {r.isPublic && r.publicSlug ? (
+                  <a
+                    className={styles.publicLink}
+                    href={`/r/${r.publicSlug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Globe size={12} aria-hidden="true" />
+                    /r/{r.publicSlug}
+                    {r.viewCount > 0 && (
+                      <span className={styles.viewCount}>
+                        <Eye size={11} aria-hidden="true" />
+                        {r.viewCount}
+                      </span>
+                    )}
+                  </a>
+                ) : (
+                  <span>Private</span>
+                )}
               </div>
 
               <div className={styles.footer}>

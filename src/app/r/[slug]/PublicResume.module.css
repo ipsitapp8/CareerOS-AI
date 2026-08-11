@@ -1,0 +1,118 @@
+/*
+ * Chrome around a published resume.
+ *
+ * The surround follows the app theme, the document inside it does not — see
+ * `ResumeDocument.module.css`. Printing strips everything here away so the PDF contains the
+ * resume and nothing else.
+ */
+
+.page {
+  min-height: 100vh;
+  padding: var(--spacing-lg) var(--spacing-md) var(--spacing-xl);
+  background: var(--bg-secondary);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
+  max-width: 210mm;
+  margin: 0 auto var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg);
+}
+
+.actionsLabel {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.actionsButtons {
+  display: flex;
+  gap: var(--spacing-sm);
+}
+
+.actionButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.actionButton:hover {
+  color: var(--text-primary);
+  border-color: var(--border-secondary);
+}
+
+.actionButton:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.actionPrimary {
+  color: #ffffff;
+  background: var(--text-accent);
+  border-color: var(--text-accent);
+}
+
+.actionPrimary:hover {
+  color: #ffffff;
+  filter: brightness(1.1);
+}
+
+.sheet {
+  max-width: 210mm;
+  margin: 0 auto;
+}
+
+.footer {
+  max-width: 210mm;
+  margin: var(--spacing-lg) auto 0;
+  text-align: center;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.footer p {
+  margin: 2px 0;
+}
+
+.credit a {
+  color: var(--text-accent);
+  text-decoration: none;
+}
+
+.credit a:hover {
+  text-decoration: underline;
+}
+
+@media print {
+  .page {
+    padding: 0;
+    background: #ffffff;
+  }
+
+  .noPrint,
+  .footer {
+    display: none !important;
+  }
+
+  .sheet {
+    max-width: none;
+    margin: 0;
+  }
+}

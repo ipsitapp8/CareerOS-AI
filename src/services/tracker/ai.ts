@@ -2,7 +2,8 @@ import { db } from '../../db';
 import { aiAnalyses, resumes, applications, companies } from '../../db/schema';
 import { eq, and, desc } from 'drizzle-orm';
 import { z } from 'zod';
-import { env } from '../../config/env';
+import { requestJson, truncate } from '../ai/client';
+import { TRACKED_SKILLS } from './skills';
 import { AppError } from '../../lib/errors';
 
 // ----- Zod Schemas -----
@@ -24,7 +25,6 @@ const MAX_KEYWORD_LENGTH = 100;
 const MAX_KEYWORDS = 10;
 /** Ceiling on resume text sent to the model, to bound token cost on pathological inputs. */
 const MAX_RESUME_CHARS = 20_000;
-const OPENAI_TIMEOUT_MS = 30_000;
 
 /**
  * Normalises whatever the model returned into a shape the database will accept.
@@ -52,13 +52,6 @@ export function normalizeAnalysis(raw: unknown, fallback: AnalysisResult): Analy
         : fallback.suggestions,
   };
 }
-
-/** Skills the heuristic analyser scans for when no model is configured. */
-const TRACKED_SKILLS = [
-  'react', 'next.js', 'typescript', 'javascript', 'node.js', 'postgresql', 'sql', 'aws',
-  'docker', 'kubernetes', 'python', 'ci/cd', 'agile', 'testing', 'rest api', 'graphql',
-  'system design', 'scalability', 'git', 'redis',
-];
 
 const QUANTIFIED_IMPACT = /\b\d+(\.\d+)?\s?(%|x\b|percent|users|customers|requests|ms\b|seconds|hours|k\b|m\b|million|billion)/i;
 const ACTION_VERBS = /\b(built|led|shipped|designed|reduced|increased|improved|migrated|architected|automated|launched|owned|scaled)\b/i;
@@ -138,14 +131,16 @@ async function analyzeResume(
   companyName: string
 ): Promise<AnalysisResult> {
   const fallback = heuristicAnalysis(resumeTitle, resumeContent, jobTitle, companyName);
-  const apiKey = env.OPENAI_API_KEY;
-  if (!apiKey) return fallback;
 
-  const prompt = `Analyze this candidate resume against the job below.
+  const raw = await requestJson({
+    context: 'resume-analysis',
+    system:
+      'You are an expert ATS resume optimizer. Respond with a single valid JSON object and nothing else.',
+    prompt: `Analyze this candidate resume against the job below.
 
 Resume title: ${resumeTitle}
 Resume content (Markdown):
-${resumeContent.slice(0, MAX_RESUME_CHARS)}
+${truncate(resumeContent, MAX_RESUME_CHARS)}
 
 Job title: ${jobTitle}
 Company: ${companyName}
@@ -153,47 +148,11 @@ Company: ${companyName}
 Respond with a JSON object containing exactly these keys:
 - matchScore: number between 0 and 100
 - missingKeywords: array of at most ${MAX_KEYWORDS} important skills/keywords absent from the resume, each under ${MAX_KEYWORD_LENGTH} characters
-- suggestions: markdown string with specific, actionable tailoring advice`;
+- suggestions: markdown string with specific, actionable tailoring advice`,
+  });
 
-  try {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        max_tokens: 2000,
-        temperature: 0.4,
-        response_format: { type: 'json_object' },
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You are an expert ATS resume optimizer. Respond with a single valid JSON object and nothing else.',
-          },
-          { role: 'user', content: prompt },
-        ],
-      }),
-      // Without a timeout a stalled upstream would hold the request open indefinitely.
-      signal: AbortSignal.timeout(OPENAI_TIMEOUT_MS),
-    });
-
-    if (!res.ok) {
-      console.error('Resume analysis provider returned %d', res.status);
-      return fallback;
-    }
-
-    const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string') return fallback;
-
-    return normalizeAnalysis(JSON.parse(content), fallback);
-  } catch (error) {
-    console.error('Resume analysis provider call failed, using heuristic fallback:', error);
-    return fallback;
-  }
+  // `null` covers every failure mode — no key, upstream error, unparseable response.
+  return raw === null ? fallback : normalizeAnalysis(raw, fallback);
 }
 
 /**

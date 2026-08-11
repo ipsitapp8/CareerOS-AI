@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Pencil, Trash2, ArrowUpDown, ExternalLink } from 'lucide-react';
+import { Pencil, Trash2, ArrowUpDown, ExternalLink, Sparkles } from 'lucide-react';
 import { Application, PIPELINE_STAGES } from '../../types';
 import EmptyState from '../ui/EmptyState';
 import styles from './ListView.module.css';
@@ -11,11 +11,12 @@ interface ListViewProps {
   applications: Application[];
   onEdit: (app: Application) => void;
   onDelete: (id: string) => void;
+  onIntel: (app: Application) => void;
 }
 
 type SortField = 'jobTitle' | 'company' | 'stage' | 'targetDate' | 'salaryRange';
 
-export default function ListView({ applications, onEdit, onDelete }: ListViewProps) {
+export default function ListView({ applications, onEdit, onDelete, onIntel }: ListViewProps) {
   const [sortField, setSortField] = useState<SortField>('targetDate');
   const [sortAsc, setSortAsc] = useState(false);
 
@@ -128,6 +129,14 @@ export default function ListView({ applications, onEdit, onDelete }: ListViewPro
                 </td>
                 <td className={styles.td}>
                   <div className={styles.actions}>
+                    <button
+                      className={styles.actionBtn}
+                      onClick={() => onIntel(app)}
+                      aria-label="Keyword gap and cover letter"
+                      title="Keyword gap & cover letter"
+                    >
+                      <Sparkles size={14} />
+                    </button>
                     <button
                       className={styles.actionBtn}
                       onClick={() => onEdit(app)}

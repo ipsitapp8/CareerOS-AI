@@ -37,8 +37,15 @@ Built with Next.js 16 (App Router), React 19, TypeScript, PostgreSQL, and Drizzl
 
 | Area | What it does |
 | --- | --- |
+| **AI resume builder** | Answer five questions and get a complete structured resume back. Edit it in a live two-pane builder across three print-perfect templates, rewrite any bullet into quantified XYZ form with one click, and export to PDF. Works with no API key — the offline path composes a real resume from templates and marks every invented detail as a placeholder rather than fabricating achievements. |
+| **Published resumes** | Publish any resume to a hosted page at `/r/your-link`, with a custom slug, view counter, and a one-click revert to private. Private by default, `noindex`, and unpublishing takes effect on the next request. |
+| **Paste-a-job-description** | Paste a posting; the title, company, salary and required skills are extracted and the application is created. The posting is kept so a tailored resume or cover letter can be regenerated from it later. |
+| **Keyword gap** | Term-by-term comparison of any resume against a stored posting, showing exactly which requirements are covered and which are missing. Recomputed instantly when you switch resume. |
+| **Cover letters** | Drafts a letter from a chosen resume and posting in one of three tones, and keeps every draft against the application. |
+| **Weekly momentum** | Scores the week's activity out of 100 across applications sent, live pipeline, interviews booked and practice done, with a streak counter and one concrete next action. Behaviour, not outcome — it measures what is actually within your control. |
+| **Command palette** | `Ctrl/⌘ + K` from anywhere: jump to any page, run any action, or find any application by subsequence match. |
 | **Pipeline tracker** | Kanban board with HTML5 drag-and-drop across five stages, plus a sortable list view. Stage changes apply optimistically and roll back if the server rejects them. |
-| **Resume studio** | Split-pane Markdown editor with live preview, draft duplication, and one active resume per account. |
+| **Resume studio** | Split-pane Markdown editor with live preview, draft duplication, and one active resume per account. Any Markdown draft converts into the visual builder in one click. |
 | **ATS analysis** | Scores a resume against a specific job posting and returns missing keywords plus tailoring advice. Uses a model when configured, and a deterministic heuristic analyser otherwise. |
 | **Mock interview** | A timed behavioural round. Answer by typing or out loud via speech-to-text, with a live countdown and STAR indicators that light up as you speak. Every answer is scored on structure, quantified impact, ownership language, filler density, and pacing, then replayed in a session report. |
 | **Career coach** | Conversational assistant with persistent history, optionally scoped to one application for context. |
@@ -46,7 +53,7 @@ Built with Next.js 16 (App Router), React 19, TypeScript, PostgreSQL, and Drizzl
 | **Company workspace** | Per-company page with contacts, autosaving notes, and every application at that company. |
 | **Documents** | Upload and download resumes, offer letters, and transcripts with type and size validation. |
 | **Analytics** | Totals, stage breakdown, an eight-week application trend, and funnel conversion rates measured against *submitted* applications rather than wishlist entries. |
-| **Sample workspace** | One click loads seven companies, ten applications across every stage, scheduled interviews, a scored resume, and a completed mock interview — so the app is never a blank board on first open. |
+| **Sample workspace** | One click loads seven companies, ten applications with real job postings attached, scheduled interviews, a resume already in the visual builder, a drafted cover letter, and a completed mock interview — so the app is never a blank board on first open. |
 
 ---
 
@@ -110,19 +117,41 @@ src/
 ├── app/
 │   ├── api/v1/…            Route handlers, one per resource
 │   ├── dashboard/…         Authenticated pages
+│   ├── r/[slug]/           Public resume pages — the only unauthenticated data route
 │   ├── login/  signup/     Auth pages
 │   └── layout.tsx          Root layout, metadata, pre-paint theme script
 ├── components/
-│   ├── layout/             Shell and sidebar
+│   ├── layout/             Shell, sidebar, command palette
+│   ├── resume/             Builder, document renderer, templates, publish panel
 │   ├── tracker/            Feature components (board, editor, calendar, …)
 │   └── ui/                 Button, Input, EmptyState, ErrorBanner
 ├── config/env.ts           Environment validation, fails fast in production
 ├── db/                     Drizzle schema and connection pool
 ├── hooks/                  useApiResource, useTheme
 ├── lib/                    auth, errors, markdown, rateLimit, theme
-├── services/               Business logic and data access
+├── services/
+│   ├── ai/client.ts        The single place this app calls a language model
+│   ├── resume/             Structured resume: schema, render, import, generate, publish
+│   └── tracker/            Pipeline, analytics, job postings, cover letters, momentum
 └── types/                  Shared types and NextAuth augmentations
 ```
+
+### The structured resume
+
+A resume is stored twice, deliberately and in one direction only. `resumes.data` holds the
+structured document; `resumes.content` holds a Markdown projection regenerated from it on
+every write. That is what lets the builder coexist with everything that already read
+Markdown — the ATS analyser, the live preview, the original editor — without any of them
+knowing the builder exists.
+
+`render.ts` and `import.ts` are inverses, and the round trip is tested for stability, because
+the publish path parses Markdown once and the save path re-renders on every keystroke: a
+lossy pass either way would quietly erode the document over time.
+
+That inverse is also a security property. The public page renders structured fields as React
+text nodes, which are escaped by construction, so publishing never injects sanitized HTML on
+the server. This app needs exactly one sanitizer — the client-side one in `lib/markdown` —
+rather than two.
 
 ---
 
@@ -145,8 +174,10 @@ npm run dev                  # http://localhost:3000
 Create an account at `/signup` — the credentials provider issues a session immediately, so
 there is no email verification step to work around locally.
 
-`OPENAI_API_KEY` is optional. Without it the resume analyser and career coach fall back to
-the built-in deterministic implementations, and every feature stays usable.
+`OPENAI_API_KEY` is optional. Without it every AI feature — resume generation, bullet
+rewriting, ATS analysis, job-posting parsing, cover letters, and the career coach — falls back
+to a built-in deterministic implementation. Nothing is disabled and nothing errors; the UI
+labels which path produced the output.
 
 ### Scripts
 
@@ -180,6 +211,8 @@ signed-in user. Errors share one envelope:
 | `POST` | `/auth/signup` | Create an account. Rate limited to 5 per 15 min per IP. |
 | `GET` `POST` | `/applications` | List / create applications |
 | `GET` `PUT` `DELETE` | `/applications/{id}` | Read / update / delete an application |
+| `POST` | `/applications/parse` | Create an application from a pasted job description. 5 per min. |
+| `GET` | `/applications/{id}/gap?resumeId` | Keyword coverage of a resume against the stored posting |
 | `PUT` | `/applications/reorder` | Persist board ordering |
 | `GET` `POST` | `/companies` | List / create companies |
 | `GET` `PUT` `DELETE` | `/companies/{id}` | Company workspace detail |
@@ -187,7 +220,14 @@ signed-in user. Errors share one envelope:
 | `PUT` `DELETE` | `/companies/{id}/contacts/{contactId}` | Update / delete a contact |
 | `GET` `POST` | `/resumes` | List / create resume drafts |
 | `GET` `PUT` `DELETE` | `/resumes/{id}` | Read / update / delete a draft |
-| `POST` | `/resumes/{id}/duplicate` | Copy a draft |
+| `POST` | `/resumes/{id}/duplicate` | Copy a draft. Never inherits public visibility. |
+| `POST` | `/resumes/generate` | Build a resume from a brief and save it. 5 per min. |
+| `POST` | `/resumes/rewrite` | Rewrite one bullet, returning three options. 5 per min. |
+| `POST` | `/resumes/{id}/convert` | Parse a Markdown draft into the structured builder |
+| `PUT` | `/resumes/{id}/publish` | Publish to `/r/{slug}` or revert to private |
+| `GET` `POST` | `/cover-letters?applicationId` | List / draft cover letters. 5 per min. |
+| `DELETE` | `/cover-letters/{id}` | Delete a draft |
+| `GET` `PUT` | `/momentum` | Weekly momentum score / update the weekly goal |
 | `GET` `POST` | `/analyses` | Analysis history / run an analysis. 5 per min. |
 | `GET` `POST` `DELETE` | `/coach/chat` | Coach history / send / clear. 5 per min. |
 | `GET` `POST` | `/interviews` | List / schedule interview rounds |
@@ -202,6 +242,10 @@ signed-in user. Errors share one envelope:
 | `GET` | `/analytics` | Funnel metrics and trends |
 | `GET` | `/api/health` | Liveness and database reachability |
 
+One route sits outside `/api/v1` and outside authentication: `GET /r/{slug}` serves a
+published resume. It is rendered per request rather than cached, so revoking a link takes
+effect immediately.
+
 **Status codes:** `400` validation, `401` unauthenticated, `404` not found or not yours,
 `409` conflict, `413` payload too large, `415` unsupported media type, `429` rate limited
 (with `Retry-After`), `500` unexpected.
@@ -214,12 +258,17 @@ signed-in user. Errors share one envelope:
 users ─┬─ profiles (1:1)
        ├─ companies ─┬─ applications ─┬─ interviews
        │             │                ├─ ai_analyses ─── resumes
+       │             │                ├─ cover_letters ── resumes
        │             │                └─ mock_sessions ─── mock_answers
        │             └─ contacts
        ├─ resumes
        ├─ chat_messages
        └─ documents
 ```
+
+`resumes.public_slug` carries a **globally** unique index, because the public URL has no user
+segment. `cover_letters.resume_id` is `ON DELETE SET NULL` rather than cascade — deleting a
+resume draft should not destroy a letter that was already sent.
 
 Every user-owned table carries `user_id` with `ON DELETE CASCADE`, so deleting an account
 removes all of its data in one statement. `applications.company_id` uses `ON DELETE RESTRICT`
@@ -234,10 +283,15 @@ companies is unique, which prevents duplicates without a read-then-write race.
 npm test
 ```
 
-138 unit tests over the logic worth pinning down:
+230 unit tests over the logic worth pinning down:
 
 | Suite | Covers |
 | --- | --- |
+| `services/resume/render.test.ts` | Markdown projection: omitted empty sections, one-sided date ranges, blank-bullet stripping, no runaway blank lines |
+| `services/resume/import.test.ts` | Markdown → structured parsing, heading synonyms, contact-line classification by shape, and that render → parse → render is **stable** rather than merely lossless |
+| `services/resume/generate.test.ts` | The offline resume draft satisfies the strict schema and marks invented content as a placeholder; bullet rewriting; slug generation, accent stripping, and reserved-segment rejection |
+| `services/tracker/jobPosting.test.ts` | Job-posting field extraction across salary formats and heading conventions; whole-token skill matching, regex-metacharacter terms (`c++`, `ci/cd`), and compound terms claiming their text before their components |
+| `services/tracker/momentum.test.ts` | Score bounds and component-sum invariant, divide-by-zero on a zero goal, advice targeting the largest *weighted* shortfall, and streaks surviving an empty current week |
 | `services/prep/scoring.test.ts` | STAR detection across natural phrasings, score bounds and determinism, filler and quantified-claim counting, every feedback trigger |
 | `services/prep/questions.test.ts` | Seeded selection is reproducible, never repeats within a session, respects difficulty pools |
 | `lib/rateLimit.test.ts` | Sliding-window accounting, per-key isolation, `Retry-After`, LRU eviction under `maxKeys` |
@@ -272,6 +326,11 @@ unit test had asserted a bare `{ code }` shape that Drizzle never actually throw
 | Session forgery | `NEXTAUTH_SECRET` must be ≥32 characters; production refuses to boot with a placeholder |
 | Broken object-level authorisation | Every query filters on `userId`; a record belonging to someone else returns 404, not 403 |
 | Stored XSS | Markdown from resumes and model responses is rendered through `marked` then sanitised with DOMPurify against a tag allowlist; links are forced to `rel="noopener noreferrer nofollow"` |
+| XSS on the public page | Published resumes render structured fields as React text nodes — no HTML is interpreted at all, so the unauthenticated route needs no sanitizer |
+| CSS injection via accent colour | The accent is written into a `style` attribute, so it is validated as a literal hex triple rather than accepted as free-form CSS |
+| Unintended exposure of a published resume | Publishing is opt-in and per-resume; duplicating a resume never inherits its slug or visibility; unpublished and non-existent slugs are indistinguishable, so an old link cannot confirm a resume exists |
+| Scraping of published contact details | Published pages send `noindex, nofollow` and `/r/` is disallowed in `robots.txt` — sharing a link is not consent to be indexed |
+| Public-slug enumeration | Auto-generated slugs carry four bytes of randomness, so published resumes cannot be found by guessing names; reserved segments that would shadow real routes are rejected |
 | Response-header injection | Uploaded file names are stripped of control characters and quotes, and served via RFC 6266 `filename*` |
 | Path traversal | Stored paths resolve through `basename()` into the uploads directory; the stored name is a server-generated UUID |
 | MIME confusion | Content type is derived from a server-side extension allowlist, never from the client's `file.type`, and served with `X-Content-Type-Options: nosniff` |
@@ -317,9 +376,36 @@ question bank is behavioural only — a deterministic scorer has no business gra
 accuracy, and pretending otherwise would make the number meaningless.
 
 **The AI features degrade instead of failing.** No API key, a provider outage, a 30-second
-timeout, or a malformed response all fall back to the deterministic heuristic analyser. Model
-output is treated as untrusted input: scores are clamped and rounded, keywords are truncated
-to the column width and capped in count, and non-string entries are dropped.
+timeout, or a malformed response all fall back to a deterministic local implementation. Every
+model-backed feature — analysis, resume generation, bullet rewriting, job-posting parsing,
+cover letters — goes through one client in `services/ai/client.ts` that returns `null` on any
+failure, because a missing API key is a *supported state* for this app rather than an error.
+Model output is treated as untrusted input: it is re-validated against the same Zod schema
+the database relies on before it is stored, scores are clamped, and strings are truncated to
+their column widths.
+
+**The offline path scaffolds; it does not fabricate.** When no model is configured, the
+resume generator still produces a properly structured document — sections, date ranges,
+grouped skills — but its bullets read *"Replace this with a result you can defend"* and its
+placeholders are bracketed. Inventing plausible achievements would be worse than useless,
+because they would end up on a real job application. The API returns `source: 'model' |
+'template'` so the UI can say which one the user is reading rather than implying an AI wrote
+every draft. The model-backed path is held to the same rule: contact details come from the
+form, never from the model, since a hallucinated email address on a real resume is a serious
+failure.
+
+**Momentum scores behaviour, not outcomes.** Job searching gives almost no feedback for
+months at a time, so the score deliberately measures only what the user controls that week —
+applications sent, pipeline depth, interviews booked, practice done. Weighting applications
+highest is not arbitrary: it is the only input that reliably creates the others. The advice
+line targets the largest *weighted* shortfall, so missing 40 of 45 application points
+outranks missing all 15 practice ones.
+
+**Publishing is reversible and immediate.** The public resume route is `force-dynamic` and
+filters on `is_public` in the `WHERE` clause on every request. A cached copy of a resume the
+user has taken down would keep serving their phone number after they revoked the link, which
+is the one failure mode this feature cannot have. Unpublishing keeps the slug, so
+republishing restores the same URL rather than breaking a link already shared.
 
 **Funnel rates exclude the wishlist.** Wishlist entries were never submitted anywhere, so
 counting them in the denominator would make anyone with a long prospect list look like they

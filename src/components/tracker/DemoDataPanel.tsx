@@ -54,9 +54,9 @@ export default function DemoDataPanel({ isEmpty, onChanged, onError }: DemoDataP
         </p>
         <p className={styles.body}>
           {confirmingReset
-            ? 'This deletes every company, application, interview, resume, and mock session on this account. It cannot be undone.'
+            ? 'This deletes every company, application, interview, resume, cover letter, and mock session on this account. It cannot be undone.'
             : isEmpty
-              ? 'Load seven companies, ten applications across every stage, scheduled interviews, a scored resume, and a completed mock interview — enough to see the whole product working.'
+              ? 'Load seven companies, ten applications with real job postings attached, scheduled interviews, a resume in the visual builder, a drafted cover letter, and a completed mock interview — enough to see the whole product working.'
               : 'Reload the sample workspace, or clear everything and start from scratch.'}
         </p>
       </div>

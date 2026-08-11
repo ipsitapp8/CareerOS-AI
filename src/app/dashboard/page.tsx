@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import DashboardShell from '../../components/layout/DashboardShell';
 import KanbanBoard from '../../components/tracker/KanbanBoard';
+import MomentumCard from '../../components/tracker/MomentumCard';
 import styles from './dashboardPlaceholder.module.css';
 
 export default function DashboardPage() {
@@ -31,7 +32,10 @@ export default function DashboardPage() {
 
   return (
     <DashboardShell title="Job Application Tracker">
-      <KanbanBoard />
+      <div className={styles.dashboardStack}>
+        <MomentumCard />
+        <KanbanBoard />
+      </div>
     </DashboardShell>
   );
 }

@@ -1,16 +1,25 @@
 import { db } from '../../db';
 import { resumes } from '../../db/schema';
-import { eq, and, not } from 'drizzle-orm';
+import { eq, and, not, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { resumeDataSchema, resumeTemplateSchema, accentColorSchema } from '../resume/data';
+import { resumeDataToMarkdown } from '../resume/render';
 
 export const createResumeSchema = z.object({
   title: z.string().min(1, 'Title is required').max(255),
   content: z.string().optional(),
+  /** Supplying this creates a builder resume; `content` is then derived, not stored as given. */
+  data: resumeDataSchema.optional(),
+  template: resumeTemplateSchema.optional(),
+  accentColor: accentColorSchema.optional(),
 });
 
 export const updateResumeSchema = z.object({
   title: z.string().min(1).max(255).optional(),
   content: z.string().optional(),
+  data: resumeDataSchema.optional(),
+  template: resumeTemplateSchema.optional(),
+  accentColor: accentColorSchema.optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -59,6 +68,13 @@ export async function listResumes(userId: string) {
       id: resumes.id,
       title: resumes.title,
       isActive: resumes.isActive,
+      template: resumes.template,
+      isPublic: resumes.isPublic,
+      publicSlug: resumes.publicSlug,
+      viewCount: resumes.viewCount,
+      // Only whether a resume is structured, not the structure itself — the list view shows
+      // a badge, and shipping every draft's full contents to render it would be wasteful.
+      isStructured: sql<boolean>`${resumes.data} is not null`,
       createdAt: resumes.createdAt,
       updatedAt: resumes.updatedAt,
     })
@@ -84,7 +100,11 @@ export async function getResume(userId: string, id: string) {
  * If isActive is true, updates other resumes to inactive.
  */
 export async function createResume(userId: string, input: CreateResumeInput) {
-  const content = input.content ?? DEFAULT_RESUME_TEMPLATE;
+  // Structured input wins: `content` becomes a projection of it so the two can never
+  // disagree, whatever the caller happened to send.
+  const content = input.data
+    ? resumeDataToMarkdown(input.data)
+    : (input.content ?? DEFAULT_RESUME_TEMPLATE);
 
   const [newResume] = await db
     .insert(resumes)
@@ -92,6 +112,9 @@ export async function createResume(userId: string, input: CreateResumeInput) {
       userId,
       title: input.title,
       content,
+      data: input.data ?? null,
+      ...(input.template ? { template: input.template } : {}),
+      ...(input.accentColor ? { accentColor: input.accentColor } : {}),
       isActive: false,
     })
     .returning();
@@ -119,6 +142,15 @@ export async function updateResume(userId: string, id: string, input: UpdateResu
   if (input.title !== undefined) updateData.title = input.title;
   if (input.content !== undefined) updateData.content = input.content;
   if (input.isActive !== undefined) updateData.isActive = input.isActive;
+  if (input.template !== undefined) updateData.template = input.template;
+  if (input.accentColor !== undefined) updateData.accentColor = input.accentColor;
+
+  // Writing `data` always rewrites `content` from it, and does so last so it wins even if
+  // the same request also sent a stale `content` — the builder autosaves both.
+  if (input.data !== undefined) {
+    updateData.data = input.data;
+    updateData.content = resumeDataToMarkdown(input.data);
+  }
 
   // Perform updates
   return await db.transaction(async (tx) => {
@@ -162,6 +194,11 @@ export async function deleteResume(userId: string, id: string) {
 
 /**
  * Duplicates a resume.
+ *
+ * The copy deliberately does not inherit `publicSlug`, `isPublic` or `viewCount`. A slug is
+ * unique across the instance so it could not be copied anyway, but more importantly a
+ * duplicate must start private: silently publishing a copy of a resume the moment it is
+ * created would expose contact details the user never chose to share.
  */
 export async function duplicateResume(userId: string, id: string) {
   const original = await getResume(userId, id);
@@ -173,6 +210,9 @@ export async function duplicateResume(userId: string, id: string) {
       userId,
       title: `Copy of ${original.title}`,
       content: original.content,
+      data: original.data,
+      template: original.template,
+      accentColor: original.accentColor,
       isActive: false,
     })
     .returning();

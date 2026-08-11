@@ -13,6 +13,7 @@ interface KanbanColumnProps {
   applications: Application[];
   onEdit: (app: Application) => void;
   onDelete: (id: string) => void;
+  onIntel: (app: Application) => void;
   onDragStart: (e: React.DragEvent, app: Application) => void;
   onDropCard: (e: React.DragEvent, targetStage: PipelineStage) => void;
 }
@@ -24,6 +25,7 @@ export default function KanbanColumn({
   applications,
   onEdit,
   onDelete,
+  onIntel,
   onDragStart,
   onDropCard,
 }: KanbanColumnProps) {
@@ -78,6 +80,7 @@ export default function KanbanColumn({
               application={app}
               onEdit={onEdit}
               onDelete={onDelete}
+              onIntel={onIntel}
               onDragStart={onDragStart}
             />
           ))

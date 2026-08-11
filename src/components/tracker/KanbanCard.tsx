@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Trash2, Sparkles } from 'lucide-react';
 import { Application } from '../../types';
 import styles from './KanbanCard.module.css';
 
@@ -10,10 +10,17 @@ interface KanbanCardProps {
   application: Application;
   onEdit: (app: Application) => void;
   onDelete: (id: string) => void;
+  onIntel: (app: Application) => void;
   onDragStart: (e: React.DragEvent, app: Application) => void;
 }
 
-export default function KanbanCard({ application, onEdit, onDelete, onDragStart }: KanbanCardProps) {
+export default function KanbanCard({
+  application,
+  onEdit,
+  onDelete,
+  onIntel,
+  onDragStart,
+}: KanbanCardProps) {
   return (
     <div
       className={styles.card}
@@ -25,6 +32,14 @@ export default function KanbanCard({ application, onEdit, onDelete, onDragStart 
       <div className={styles.header}>
         <span className={styles.title}>{application.jobTitle}</span>
         <div className={styles.actions}>
+          <button
+            className={styles.actionBtn}
+            onClick={(e) => { e.stopPropagation(); onIntel(application); }}
+            aria-label={`Keyword gap and cover letter for ${application.jobTitle}`}
+            title="Keyword gap & cover letter"
+          >
+            <Sparkles size={14} />
+          </button>
           <button
             className={styles.actionBtn}
             onClick={(e) => { e.stopPropagation(); onEdit(application); }}

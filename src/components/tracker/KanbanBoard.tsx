@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
-import { LayoutGrid, List, Plus, Search } from 'lucide-react';
+import { LayoutGrid, List, Plus, Search, ClipboardPaste } from 'lucide-react';
 import { Application, PipelineStage, PIPELINE_STAGES } from '../../types';
 import { useApiResource } from '@/hooks/useApiResource';
 import KanbanColumn from './KanbanColumn';
 import ListView from './ListView';
 import ApplicationModal from './ApplicationModal';
+import PasteJobModal from './PasteJobModal';
+import JobIntelPanel from './JobIntelPanel';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import ErrorBanner from '../ui/ErrorBanner';
@@ -36,7 +38,10 @@ export default function KanbanBoard() {
   const [searchQuery, setSearchQuery] = useState('');
   const [view, setView] = useState<'board' | 'list'>('board');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isPasteOpen, setIsPasteOpen] = useState(false);
   const [selectedApp, setSelectedApp] = useState<Application | undefined>(undefined);
+  /** The application whose keyword-gap and cover-letter panel is open, if any. */
+  const [intelApp, setIntelApp] = useState<Application | null>(null);
 
   // Filter applications by search query
   const filteredApps = applications.filter((app) => {
@@ -200,9 +205,14 @@ export default function KanbanBoard() {
             </button>
           </div>
 
-          <Button variant="primary" size="sm" onClick={handleCreateCard}>
+          <Button variant="secondary" size="sm" onClick={handleCreateCard}>
             <Plus size={16} style={{ marginRight: '6px' }} />
             Add Application
+          </Button>
+
+          <Button variant="primary" size="sm" onClick={() => setIsPasteOpen(true)}>
+            <ClipboardPaste size={16} style={{ marginRight: '6px' }} />
+            Paste Job Description
           </Button>
         </div>
       </div>
@@ -218,6 +228,7 @@ export default function KanbanBoard() {
               applications={filteredApps.filter((app) => app.stage === stage.key)}
               onEdit={handleEditCard}
               onDelete={handleDeleteCard}
+              onIntel={setIntelApp}
               onDragStart={handleDragStart}
               onDropCard={handleDropCard}
             />
@@ -228,7 +239,19 @@ export default function KanbanBoard() {
           applications={filteredApps}
           onEdit={handleEditCard}
           onDelete={handleDeleteCard}
+          onIntel={setIntelApp}
         />
+      )}
+
+      {isPasteOpen && (
+        <PasteJobModal
+          onClose={() => setIsPasteOpen(false)}
+          onCreated={(application) => setApplications((current) => [...current, application])}
+        />
+      )}
+
+      {intelApp && (
+        <JobIntelPanel application={intelApp} onClose={() => setIntelApp(null)} />
       )}
 
       {isModalOpen && (

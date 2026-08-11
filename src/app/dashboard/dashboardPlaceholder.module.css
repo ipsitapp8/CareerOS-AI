@@ -27,6 +27,25 @@
   animation: fadeIn 0.3s ease-out;
 }
 
+/*
+ * Momentum panel above the board. Side by side on wide screens so the board keeps its
+ * height; stacked below 1100px, where two columns would leave the board too narrow to
+ * show five pipeline stages.
+ */
+.dashboardStack {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--spacing-lg);
+  height: 100%;
+}
+
+@media (max-width: 1100px) {
+  .dashboardStack {
+    grid-template-columns: 1fr;
+  }
+}
+
 .welcomeCard {
   background-color: var(--bg-secondary);
   border: 1px solid var(--border-primary);

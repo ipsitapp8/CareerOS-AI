@@ -1,5 +1,6 @@
 import { pgTable, uuid, varchar, text, timestamp, boolean, integer, date, pgEnum, unique, index, jsonb } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
+import type { ResumeData } from '../services/resume/data';
 
 // Enums
 export const pipelineStageEnum = pgEnum('pipeline_stage', ['wishlist', 'applied', 'interviewing', 'offer', 'rejected']);
@@ -26,6 +27,8 @@ export const profiles = pgTable('profiles', {
   experienceLevel: varchar('experience_level', { length: 50 }), // 'entry', 'mid', 'senior', 'lead'
   skills: text('skills').array(), // Text array for skill list
   location: varchar('location', { length: 255 }),
+  /** Applications the user intends to submit each week. Drives the momentum score. */
+  weeklyApplicationGoal: integer('weekly_application_goal').default(5).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -53,6 +56,10 @@ export const applications = pgTable('applications', {
   stage: pipelineStageEnum('stage').default('wishlist').notNull(),
   position: integer('position').default(0).notNull(),
   referralInfo: text('referral_info'),
+  /** The raw posting, kept so a tailored resume or cover letter can be regenerated later. */
+  jobDescription: text('job_description'),
+  /** Skills parsed out of `jobDescription`, used for the keyword gap view. */
+  extractedSkills: varchar('extracted_skills', { length: 100 }).array(),
   targetDate: date('target_date'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -77,11 +84,49 @@ export const resumes = pgTable('resumes', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   title: varchar('title', { length: 255 }).notNull(),
-  content: text('content').notNull(), // Raw markdown
+  /**
+   * Markdown. For builder-authored resumes this is a projection of `data`, regenerated
+   * server-side on every write, which is what lets the ATS analyser and the Markdown editor
+   * keep working against a single field regardless of how the resume was written.
+   */
+  content: text('content').notNull(),
+  /**
+   * The structured resume. Null for resumes written directly in Markdown, which is every
+   * resume created before the builder existed.
+   */
+  data: jsonb('data').$type<ResumeData>(),
+  template: varchar('template', { length: 32 }).default('classic').notNull(),
+  accentColor: varchar('accent_color', { length: 7 }).default('#4f46e5').notNull(),
+  /**
+   * The public URL segment at /r/<slug>. Unique across all users because the namespace is
+   * global; null until the resume is published for the first time.
+   */
+  publicSlug: varchar('public_slug', { length: 80 }).unique(),
+  /**
+   * Publishing is opt-in and reversible. A resume carries personal contact details, so the
+   * default is private and unpublishing takes effect immediately — the public page reads
+   * this column on every request rather than serving a cached copy.
+   */
+  isPublic: boolean('is_public').default(false).notNull(),
+  viewCount: integer('view_count').default(0).notNull(),
   isActive: boolean('is_active').default(false).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+// Cover Letters Table
+export const coverLetters = pgTable('cover_letters', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  applicationId: uuid('application_id').notNull().references(() => applications.id, { onDelete: 'cascade' }),
+  /** Which resume the letter was drawn from. Kept nullable so deleting a draft doesn't delete the letter. */
+  resumeId: uuid('resume_id').references(() => resumes.id, { onDelete: 'set null' }),
+  tone: varchar('tone', { length: 32 }).default('professional').notNull(),
+  content: text('content').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  index('idx_cover_letters_user_created').on(t.userId, t.createdAt),
+]);
 
 // Interviews Table
 export const interviews = pgTable('interviews', {
@@ -196,6 +241,22 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   chatMessages: many(chatMessages),
   documents: many(documents),
   mockSessions: many(mockSessions),
+  coverLetters: many(coverLetters),
+}));
+
+export const coverLettersRelations = relations(coverLetters, ({ one }) => ({
+  user: one(users, {
+    fields: [coverLetters.userId],
+    references: [users.id],
+  }),
+  application: one(applications, {
+    fields: [coverLetters.applicationId],
+    references: [applications.id],
+  }),
+  resume: one(resumes, {
+    fields: [coverLetters.resumeId],
+    references: [resumes.id],
+  }),
 }));
 
 export const mockSessionsRelations = relations(mockSessions, ({ one, many }) => ({
@@ -240,6 +301,7 @@ export const applicationsRelations = relations(applications, ({ one, many }) => 
   }),
   interviews: many(interviews),
   aiAnalyses: many(aiAnalyses),
+  coverLetters: many(coverLetters),
 }));
 
 export const contactsRelations = relations(contacts, ({ one }) => ({
@@ -251,6 +313,7 @@ export const contactsRelations = relations(contacts, ({ one }) => ({
 
 export const resumesRelations = relations(resumes, ({ many }) => ({
   aiAnalyses: many(aiAnalyses),
+  coverLetters: many(coverLetters),
 }));
 
 export const interviewsRelations = relations(interviews, ({ one }) => ({

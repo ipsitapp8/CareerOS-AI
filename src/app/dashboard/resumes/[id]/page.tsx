@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import DashboardShell from '../../../../components/layout/DashboardShell';
-import ResumeEditor from '../../../../components/tracker/ResumeEditor';
+import ResumeWorkspace from '../../../../components/resume/ResumeWorkspace';
 
 export default function ResumeEditorPage() {
   const { data: session, status } = useSession();
@@ -22,7 +22,7 @@ export default function ResumeEditorPage() {
 
   return (
     <DashboardShell title="Resume Builder">
-      <ResumeEditor resumeId={id} />
+      <ResumeWorkspace resumeId={id} />
     </DashboardShell>
   );
 }
